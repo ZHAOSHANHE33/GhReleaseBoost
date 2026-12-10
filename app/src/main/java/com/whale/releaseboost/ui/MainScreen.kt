@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckForUpdate
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
@@ -80,7 +80,7 @@ fun MainScreen(vm: MainViewModel) {
                 title = { Text("Release 加速下载") },
                 actions = {
                     IconButton(onClick = { vm.checkSelfUpdate() }) {
-                        Icon(Icons.Default.CheckForUpdate, contentDescription = "检查更新")
+                        Icon(Icons.Default.Refresh, contentDescription = "检查更新")
                     }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Default.Settings, contentDescription = "设置")

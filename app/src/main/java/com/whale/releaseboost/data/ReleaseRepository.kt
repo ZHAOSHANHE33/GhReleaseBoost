@@ -186,7 +186,8 @@ class ReleaseRepository(private val context: Context) {
                 ?: Regex("<link[^>]*href=\"([^\"]+)\"")
                     .find(block)?.groupValues?.get(1)
                     .orEmpty()
-            val tag = href.trim().substringAfterLast("/").ifBlank { continue }
+            val tag = href.trim().substringAfterLast("/")
+            if (tag.isBlank()) continue
             val title = unescapeXml(
                 Regex("<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
                     .find(block)?.groupValues?.get(1).orEmpty()
