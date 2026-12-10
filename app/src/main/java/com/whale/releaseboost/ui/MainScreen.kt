@@ -47,7 +47,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -70,6 +72,7 @@ fun MainScreen(vm: MainViewModel) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
@@ -92,7 +95,7 @@ fun MainScreen(vm: MainViewModel) {
             vm = vm,
             files = downloads,
             onDismiss = { showDownloads = false },
-            onMessage = { snackbar.showSnackbar(it) },
+            onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
         )
     }
 

@@ -52,7 +52,7 @@ object AppInstaller {
     fun openPromotedSettings(context: Context) {
         runCatching {
             context.startActivity(
-                Intent(Settings.ACTION_MANAGE_APP_PROMOTED_NOTIFICATIONS,
+                Intent("android.settings.MANAGE_APP_PROMOTED_NOTIFICATIONS",
                     Uri.parse("package:${context.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             )

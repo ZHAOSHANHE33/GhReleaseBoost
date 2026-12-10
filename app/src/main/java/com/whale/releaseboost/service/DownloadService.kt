@@ -131,7 +131,7 @@ class DownloadService : Service() {
                 // 状态栏胶囊上的短文案（≤7 字符显示全文）
                 .setShortCriticalText("$percent%")
             // 关键：请求系统提升为 Live Update。platform Builder 用 extras 传这个布尔值。
-            builder.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            builder.extras.putBoolean("android.requestPromotedOngoing", true)
             return builder.build()
         }
 
