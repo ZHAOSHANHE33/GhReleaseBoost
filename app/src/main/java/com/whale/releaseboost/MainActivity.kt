@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
 
             finished?.let { (path, isUpdate) ->
                 androidx.compose.runtime.LaunchedEffect(path) {
+                    vm.refreshDownloads()
                     val file = java.io.File(path)
                     if (file.exists() && path.endsWith(".apk", true)) {
                         if (!AppInstaller.canInstall(this@MainActivity)) {

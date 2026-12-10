@@ -8,22 +8,30 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -47,11 +55,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.whale.releaseboost.MainViewModel
-import com.whale.releaseboost.R
 import com.whale.releaseboost.data.Asset
+import com.whale.releaseboost.data.DownloadedFile
 import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.parseRepoInput
+import com.whale.releaseboost.service.DownloadService
 import com.whale.releaseboost.theme.ThemeMode
+import com.whale.releaseboost.util.AppInstaller
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,7 +71,11 @@ fun MainScreen(vm: MainViewModel) {
     val clipboard = LocalClipboardManager.current
     val snackbar = remember { SnackbarHostState() }
     var showSettings by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
+    val downloads by vm.downloads.collectAsState()
+    val downloading by DownloadService.active.collectAsState()
+    val progress by DownloadService.progress.collectAsState()
 
     LaunchedEffect(ui.toast) {
         ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() }
@@ -73,12 +87,26 @@ fun MainScreen(vm: MainViewModel) {
     if (showSettings) {
         SettingsDialog(vm, onDismiss = { showSettings = false })
     }
+    if (showDownloads) {
+        DownloadsDialog(
+            vm = vm,
+            files = downloads,
+            onDismiss = { showDownloads = false },
+            onMessage = { snackbar.showSnackbar(it) },
+        )
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Release 加速下载") },
                 actions = {
+                    IconButton(onClick = {
+                        vm.refreshDownloads()
+                        showDownloads = true
+                    }) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
+                    }
                     IconButton(onClick = { vm.checkSelfUpdate() }) {
                         Icon(Icons.Default.Refresh, contentDescription = "检查更新")
                     }
@@ -103,11 +131,18 @@ fun MainScreen(vm: MainViewModel) {
                     placeholder = { Text("github.com/owner/repo 或 releases/tag/v1.0") },
                     singleLine = true,
                     trailingIcon = {
-                        IconButton(onClick = {
-                            clipboard.getText()?.let {
-                                vm.onInputChange(it.text)
+                        Row {
+                            if (ui.input.isNotEmpty()) {
+                                IconButton(onClick = { vm.onInputChange("") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "清空链接")
+                                }
                             }
-                        }) { Icon(Icons.Default.ContentPaste, contentDescription = "粘贴") }
+                            IconButton(onClick = {
+                                clipboard.getText()?.let {
+                                    vm.onInputChange(it.text)
+                                }
+                            }) { Icon(Icons.Default.ContentPaste, contentDescription = "粘贴") }
+                        }
                     },
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -131,6 +166,38 @@ fun MainScreen(vm: MainViewModel) {
                 if (ui.querySource.isNotBlank() && !ui.loading) {
                     Text(ui.querySource, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+
+                // App 内实时进度卡片：和通知栏 Live Update 同步，方便前台时直接看。
+                if (downloading) {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("正在下载 ${progress.percent}%", style = MaterialTheme.typography.titleSmall)
+                                if (progress.bytesPerSecond > 0) {
+                                    Text("${progress.bytesPerSecond / 1024} KB/s",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            LinearProgressIndicator(
+                                progress = { (progress.percent.coerceIn(0, 100) / 100f) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                buildString {
+                                    append("来源：${progress.source}")
+                                    if (progress.resumed) append(" · 断点续传")
+                                    if (progress.totalBytes > 0) {
+                                        append(" · ${Formatter.formatShortFileSize(context, progress.downloadedBytes)}" +
+                                            "/${Formatter.formatShortFileSize(context, progress.totalBytes)}")
+                                    }
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
 
@@ -225,10 +292,102 @@ private fun AssetRow(asset: Asset, onDownload: (Asset) -> Unit) {
 }
 
 @Composable
+private fun DownloadsDialog(
+    vm: MainViewModel,
+    files: List<DownloadedFile>,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    var confirmClear by remember { mutableStateOf(false) }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("清空全部下载") },
+            text = { Text("将删除 ${files.size} 个已下载文件，此操作不可撤销。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val n = vm.clearDownloads()
+                    confirmClear = false
+                    onMessage("已删除 $n 个文件")
+                }) { Text("确认删除") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } },
+        )
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("下载管理") },
+        text = {
+            Column(Modifier.fillMaxWidth()) {
+                if (files.isEmpty()) {
+                    Text("还没有已下载的文件", style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(
+                        "共 ${files.size} 个文件 · ${Formatter.formatShortFileSize(context, files.sumOf { it.size })}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                    LazyColumn(Modifier.fillMaxWidth().sizeIn(maxHeight = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(files, key = { it.file.absolutePath }) { item ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                                    Text(
+                                        buildString {
+                                            append(Formatter.formatShortFileSize(context, item.size))
+                                            append(" · ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.lastModified))}")
+                                            if (item.fromUpdate) append(" · 更新包")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    if (item.name.endsWith(".apk", true)) {
+                                        if (!AppInstaller.canInstall(context)) {
+                                            AppInstaller.openInstallPermission(context)
+                                        } else {
+                                            AppInstaller.installApk(context, item.file)
+                                        }
+                                    } else {
+                                        AppInstaller.openFile(context, item.file)
+                                    }
+                                }) { Icon(Icons.Default.OpenInNew, contentDescription = "打开/安装") }
+                                IconButton(onClick = {
+                                    if (vm.deleteDownload(item)) onMessage("已删除 ${item.name}")
+                                }) { Icon(Icons.Default.Delete, contentDescription = "删除") }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (files.isNotEmpty()) {
+                TextButton(onClick = { confirmClear = true }) { Text("清空全部") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("关闭") } },
+    )
+}
+
+@Composable
 private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     var token by remember { mutableStateOf(vm.token) }
     val mode by vm.themeMode.collectAsState()
     val dynamic by vm.dynamicColor.collectAsState()
+    val context = LocalContext.current
+    var promotedAllowed by remember { mutableStateOf(AppInstaller.canPostPromoted(context)) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -258,6 +417,29 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                             OutlinedButton(onClick = { vm.setThemeMode(m) }) { Text(label) }
                         }
                     }
+                }
+
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("实时通知 Live Update", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            if (promotedAllowed) "已开启 · 下载进度显示在状态栏胶囊" else "未开启 · 点此到系统设置打开",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (promotedAllowed) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    androidx.compose.material3.Switch(
+                        checked = promotedAllowed,
+                        onCheckedChange = {
+                            AppInstaller.openPromotedSettings(context)
+                            promotedAllowed = AppInstaller.canPostPromoted(context)
+                        },
+                    )
                 }
 
                 Row(

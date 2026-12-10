@@ -1,5 +1,6 @@
 package com.whale.releaseboost.service
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
-import androidx.core.app.NotificationCompat
 import com.whale.releaseboost.MainActivity
 import com.whale.releaseboost.R
 import com.whale.releaseboost.data.DownloadEngine
@@ -24,8 +24,11 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * 前台服务 + 通知栏实时进度（Android 15/16 的 live update 进度条）。
- * 下载放在服务里，退出 App 仍继续，通知栏常驻显示百分比、速度和当前源。
+ * 前台服务 + 通知栏实时进度。
+ * - Android 15 (API 35)+：Notification.ProgressStyle 胶囊进度条
+ * - Android 16 (API 36)+：setRequestPromotedOngoing 提升为系统 Live Update
+ * - 低版本：传统 setProgress 进度条
+ * 下载放在服务里，退出 App 仍继续。
  */
 class DownloadService : Service() {
 
@@ -40,6 +43,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         instance = null
+        _active.value = false
         scope.cancel()
         super.onDestroy()
     }
@@ -59,7 +63,8 @@ class DownloadService : Service() {
             return START_NOT_STICKY
         }
 
-        startForeground(NOTIFICATION_ID, buildNotification(name, 0, 0, "准备中", false))
+        _active.value = true
+        startForeground(NOTIFICATION_ID, buildNotification(name, 0, 0, "准备中", true))
         _progress.value = DownloadProgress(0, 0, "准备中", 0, size)
 
         scope.launch {
@@ -80,6 +85,7 @@ class DownloadService : Service() {
                     nm.notify(NOTIFICATION_ID, buildNotification(name, -1, 0, "下载失败：${result.message}", false))
                 }
             }
+            _active.value = false
             stopSelf()
         }
         return START_NOT_STICKY
@@ -91,7 +97,7 @@ class DownloadService : Service() {
         speed: Long,
         source: String,
         ongoing: Boolean,
-    ): android.app.Notification {
+    ): Notification {
         val intent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -106,30 +112,59 @@ class DownloadService : Service() {
             if (speed > 0) append("${speed / 1024} KB/s  ")
             append(source)
         }
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+
+        // 下载进行中：ProgressStyle + 请求提升为系统 Live Update（Android 16 原生）。
+        // 注意：ProgressStyle 分段长度默认求和为 100，setProgress 直接传 0..100 即可。
+        if (ongoing && percent in 0..100) {
+            val progressStyle = Notification.ProgressStyle()
+                .setProgress(percent.coerceIn(0, 100))
+                .setStyledByProgress(false)
+            val builder = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_stat_download)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setContentIntent(pi)
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setCategory(Notification.CATEGORY_PROGRESS)
+                .setStyle(progressStyle)
+                // 状态栏胶囊上的短文案（≤7 字符显示全文）
+                .setShortCriticalText("$percent%")
+            // 关键：请求系统提升为 Live Update。platform Builder 用 extras 传这个布尔值。
+            builder.extras.putBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING, true)
+            return builder.build()
+        }
+
+        // 完成 / 失败：普通通知，不请求提升。
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)
             .setOnlyAlertOnce(true)
-            .setOngoing(ongoing)
-            .setAutoCancel(!ongoing)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-        if (percent in 0..100) builder.setProgress(100, percent, false)
+            .setOngoing(false)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
         return builder.build()
     }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
-                CHANNEL_ID, "下载进度", NotificationManager.IMPORTANCE_LOW,
-            ).apply { description = "Release 下载的实时进度" }
+                CHANNEL_ID, "下载进度（实时）", NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = "Release 下载的实时进度（Live Update）"
+                setSound(null, null)
+                enableVibration(false)
+                enableLights(false)
+            }
             nm.createNotificationChannel(channel)
         }
     }
 
     companion object {
-        private const val CHANNEL_ID = "download_progress"
+        // 换了新的 channel id，避免旧渠道的 IMPORTANCE_LOW 设置残留导致无法提升。
+        private const val CHANNEL_ID = "download_progress_live"
         private const val NOTIFICATION_ID = 1001
         private const val EXTRA_URL = "url"
         private const val EXTRA_PATH = "path"
@@ -140,6 +175,8 @@ class DownloadService : Service() {
 
         private val _progress = MutableStateFlow(DownloadProgress(0, 0, "", 0, 0))
         val progress: StateFlow<DownloadProgress> = _progress
+        private val _active = MutableStateFlow(false)
+        val active: StateFlow<Boolean> = _active
         private val _finished = MutableStateFlow<Pair<String, Boolean>?>(null)
         val finished: StateFlow<Pair<String, Boolean>?> = _finished
         private val _error = MutableStateFlow<String?>(null)

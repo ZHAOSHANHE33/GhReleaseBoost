@@ -5,6 +5,8 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.whale.releaseboost.data.Asset
+import com.whale.releaseboost.data.DownloadedFile
+import com.whale.releaseboost.data.DownloadedFiles
 import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.Outcome
 import com.whale.releaseboost.data.Release
@@ -31,6 +33,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = ReleaseRepository(app)
     private val self = SelfUpdater(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val files = DownloadedFiles(app)
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui
@@ -42,6 +45,23 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _dynamicColor = MutableStateFlow(prefs.getBoolean("dynamic", true))
     val dynamicColor: StateFlow<Boolean> = _dynamicColor
+
+    private val _downloads = MutableStateFlow<List<DownloadedFile>>(files.list())
+    val downloads: StateFlow<List<DownloadedFile>> = _downloads
+
+    fun refreshDownloads() { _downloads.value = files.list() }
+
+    fun deleteDownload(item: DownloadedFile): Boolean {
+        val ok = files.delete(item)
+        refreshDownloads()
+        return ok
+    }
+
+    fun clearDownloads(): Int {
+        val n = files.clearAll()
+        refreshDownloads()
+        return n
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         _themeMode.value = mode

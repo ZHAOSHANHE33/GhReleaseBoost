@@ -18,7 +18,8 @@ android {
 
     defaultConfig {
         applicationId = "com.whale.releaseboost"
-        minSdk = 24
+        // 只支持 Android 16+：Live Update / ProgressStyle 是 API 36 原生能力，不背旧版本兼容包。
+        minSdk = 36
         targetSdk = 36
         // CI 用 -PversionName / -PversionCode 注入；本地保留默认值。
         versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
