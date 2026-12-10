@@ -305,12 +305,13 @@ private fun AssetRow(ra: RankedAsset, onDownload: (Asset) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         asset.name,
                         style = MaterialTheme.typography.bodyMedium,
                         color = if (recommended) MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
                     )
                     when (ra.tag) {
                         AssetTag.RECOMMENDED -> TagBadge("推荐本机", MaterialTheme.colorScheme.primary,
