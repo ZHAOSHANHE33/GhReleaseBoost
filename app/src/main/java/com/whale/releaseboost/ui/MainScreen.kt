@@ -1,6 +1,9 @@
 package com.whale.releaseboost.ui
 
 import android.text.format.Formatter
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -58,7 +61,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
+import com.whale.releaseboost.data.AssetRanker
+import com.whale.releaseboost.data.AssetTag
 import com.whale.releaseboost.data.DownloadedFile
+import com.whale.releaseboost.data.RankedAsset
 import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.parseRepoInput
 import com.whale.releaseboost.service.DownloadService
@@ -260,9 +266,19 @@ private fun ReleaseCard(
                 )
             }
             if (expanded) {
+                val ranked = AssetRanker.rank(release.assets)
+                val recommendedCount = ranked.count { it.tag == AssetTag.RECOMMENDED }
                 Text("资产（${release.assets.size}）", style = MaterialTheme.typography.labelLarge)
-                release.assets.forEach { asset ->
-                    AssetRow(asset, onDownload)
+                ranked.forEach { ra ->
+                    AssetRow(ra, onDownload)
+                }
+                if (recommendedCount > 0) {
+                    Text(
+                        "已为你高亮推荐当前设备的安装包，其它包同样可下载",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
         }
@@ -270,28 +286,67 @@ private fun ReleaseCard(
 }
 
 @Composable
-private fun AssetRow(asset: Asset, onDownload: (Asset) -> Unit) {
+private fun AssetRow(ra: RankedAsset, onDownload: (Asset) -> Unit) {
+    val asset = ra.asset
     val context = LocalContext.current
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val recommended = ra.tag == AssetTag.RECOMMENDED
+    val surface = MaterialTheme.colorScheme.surface
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = MaterialTheme.shapes.medium,
+        colors = androidx.compose.material3.CardDefaults.cardColors(
+            containerColor = if (recommended) MaterialTheme.colorScheme.primaryContainer else surface,
+        ),
+        border = if (recommended) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(asset.name, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                buildString {
-                    if (asset.size > 0) append(Formatter.formatShortFileSize(context, asset.size))
-                    if (asset.downloadCount > 0) append(" · ${asset.downloadCount} 次下载")
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        IconButton(onClick = { onDownload(asset) }) {
-            Icon(Icons.Default.Download, contentDescription = "下载")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        asset.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (recommended) MaterialTheme.colorScheme.onPrimaryContainer
+                                else MaterialTheme.colorScheme.onSurface,
+                    )
+                    when (ra.tag) {
+                        AssetTag.RECOMMENDED -> TagBadge("推荐本机", MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.onPrimary)
+                        AssetTag.UNIVERSAL -> TagBadge("通用", MaterialTheme.colorScheme.secondary,
+                            MaterialTheme.colorScheme.onSecondary)
+                        AssetTag.NON_APK -> TagBadge("非安装包", MaterialTheme.colorScheme.outline,
+                            MaterialTheme.colorScheme.surface)
+                        else -> Unit
+                    }
+                }
+                Text(
+                    buildString {
+                        if (asset.size > 0) append(Formatter.formatShortFileSize(context, asset.size))
+                        if (asset.downloadCount > 0) append(" · ${asset.downloadCount} 次下载")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (recommended) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(onClick = { onDownload(asset) }) {
+                Icon(Icons.Default.Download, contentDescription = "下载")
+            }
         }
     }
+}
+
+@Composable
+private fun TagBadge(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelSmall,
+        color = fg,
+        modifier = Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+    )
 }
 
 @Composable

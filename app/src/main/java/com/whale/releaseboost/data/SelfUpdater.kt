@@ -31,16 +31,7 @@ class SelfUpdater(private val context: Context) {
 
     fun downloadDir(): File = File(context.filesDir, "updates").apply { mkdirs() }
 
-    private fun pickApk(assets: List<Asset>): Asset? =
-        assets.filter { it.name.endsWith(".apk", true) }
-            .let { apks ->
-                val abi = when {
-                    android.os.Build.SUPPORTED_ABIS.contains("arm64-v8a") -> "arm64"
-                    android.os.Build.SUPPORTED_ABIS.contains("x86_64") -> "x86_64"
-                    else -> null
-                }
-                apks.firstOrNull { abi != null && it.name.contains(abi, true) } ?: apks.firstOrNull()
-            }
+    private fun pickApk(assets: List<Asset>): Asset? = AssetRanker.pickBestApk(assets)
 
     companion object {
         fun compareVersions(lhs: String, rhs: String): Int {
