@@ -1,0 +1,17 @@
+*.iml
+.gradle/
+local.properties
+.idea/
+.DS_Store
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# 签名材料绝不入库：CI 从 GitHub Secrets 还原
+app/release.jks
+app/release-keystore.properties
+app/debug.keystore
+tools/set_secrets.py
