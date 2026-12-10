@@ -99,8 +99,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val dir = File(app.filesDir, if (isUpdate) "updates" else "downloads")
         val dest = File(dir, sanitize(asset.name))
         viewModelScope.launch {
-            // 摘要可能要拉同名的 .sha256，放到 IO 线程；拿不到就退化为只校验长度。
-            val sha = if (isUpdate) DownloadEngine(app).digestFor(asset, siblings) else ""
+            // 所有下载都尽量拿摘要（API digest 或同名 .sha256），拿不到才退化为只校验长度。
+            val sha = DownloadEngine(app).digestFor(asset, siblings)
             DownloadService.start(app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate)
             _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，通知栏可看进度")
         }

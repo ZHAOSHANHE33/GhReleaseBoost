@@ -1,6 +1,11 @@
 # GhReleaseBoost · Release 加速下载
 
+[![Build & Release APK](https://github.com/ZHAOSHANHE33/GhReleaseBoost/actions/workflows/build-release.yml/badge.svg)](https://github.com/ZHAOSHANHE33/GhReleaseBoost/actions/workflows/build-release.yml)
+
 一个只做一件事的 Android 小工具：**把 GitHub Release 的下载链接丢进来，自动挑最快的镜像把文件拉下来**。自更新也走同一套逻辑。
+
+- 下载：[最新 Release](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/latest)
+- 包名：`com.whale.releaseboost` · 最低 Android 7.0（API 24）
 
 内核对齐 [Mei](https://github.com/Godwin9527/Mei)、LumaGA-Coui 与 CirrusMusic 三处已验证的自更新实现。
 
