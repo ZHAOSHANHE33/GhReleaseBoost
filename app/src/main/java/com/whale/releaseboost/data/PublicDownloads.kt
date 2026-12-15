@@ -23,7 +23,7 @@ data class PublicDownload(
 object PublicDownloads {
 
     const val SUBDIR = "GhReleaseBoost"
-    const val RELATIVE_PATH = "${Environment.DIRECTORY_DOWNLOADS}/$SUBDIR"
+    val RELATIVE_PATH = "${Environment.DIRECTORY_DOWNLOADS}/$SUBDIR"
 
     private const val MARK = "GhReleaseBoost"
     private const val MARK_UPDATE = "GhReleaseBoost/update"
@@ -32,7 +32,7 @@ object PublicDownloads {
     private val COL_NAME = MediaStore.MediaColumns.DISPLAY_NAME
     private val COL_SIZE = MediaStore.MediaColumns.SIZE
     private val COL_DATE = MediaStore.MediaColumns.DATE_MODIFIED
-    private val COL_DESC = MediaStore.MediaColumns.DESCRIPTION
+    private const val COL_DESC = "description"
     private val COL_RELPATH = MediaStore.MediaColumns.RELATIVE_PATH
     private val COL_MIME = MediaStore.MediaColumns.MIME_TYPE
     private val COL_PENDING = MediaStore.MediaColumns.IS_PENDING

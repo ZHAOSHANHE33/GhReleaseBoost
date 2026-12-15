@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.whale.releaseboost.data.Asset
+import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.Outcome
 import com.whale.releaseboost.data.PublicDownload
 import com.whale.releaseboost.data.PublicDownloads
