@@ -6,6 +6,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- 扫码填入链接：运行时按需申请，点击扫码按钮时才弹权限框 -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- 相机非必需：无相机设备仍可安装，只是扫码不可用 -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- 通知：Android 13+ 前台服务通知必须先申请 POST_NOTIFICATIONS -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Live Update：Android 16+ 把 ongoing 通知提升为状态栏胶囊/锁屏置顶（非运行时权限） -->

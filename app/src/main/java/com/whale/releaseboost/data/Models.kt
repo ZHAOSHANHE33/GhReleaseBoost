@@ -105,6 +105,11 @@ fun parseRepoInput(input: String): Pair<String, String>? {
     return owner to repo
 }
 
+/** 从任意文本（扫码/分享常带说明文字）里剥出第一个 GitHub 链接。 */
+fun extractGithubUrl(text: String): String =
+    Regex("https?://[^\\s]+github\\.com/[^\\s]+", RegexOption.IGNORE_CASE)
+        .find(text)?.value ?: text.trim()
+
 /** 从任意 release 链接里剥出 owner/repo 和可选 tag。 */
 fun parseReleaseUrl(input: String): ParsedLink? {
     val s = input.trim()

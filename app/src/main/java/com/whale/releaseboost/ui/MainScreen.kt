@@ -1,6 +1,9 @@
 package com.whale.releaseboost.ui
 
+import android.Manifest
 import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
@@ -59,6 +63,8 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
@@ -66,6 +72,7 @@ import com.whale.releaseboost.data.AssetTag
 import com.whale.releaseboost.data.DownloadedFile
 import com.whale.releaseboost.data.RankedAsset
 import com.whale.releaseboost.data.Release
+import com.whale.releaseboost.data.extractGithubUrl
 import com.whale.releaseboost.data.parseRepoInput
 import com.whale.releaseboost.service.DownloadService
 import com.whale.releaseboost.theme.ThemeMode
@@ -81,7 +88,14 @@ fun MainScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     var showSettings by remember { mutableStateOf(false) }
     var showDownloads by remember { mutableStateOf(false) }
+    var showScanner by remember { mutableStateOf(false) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
+    val requestCamera = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showScanner = true
+        else scope.launch { snackbar.showSnackbar("需要相机权限才能扫码") }
+    }
     val downloads by vm.downloads.collectAsState()
     val downloading by DownloadService.active.collectAsState()
     val progress by DownloadService.progress.collectAsState()
@@ -103,6 +117,25 @@ fun MainScreen(vm: MainViewModel) {
             onDismiss = { showDownloads = false },
             onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
         )
+    }
+    if (showScanner) {
+        Dialog(
+            onDismissRequest = { showScanner = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+                QrScanner(
+                    onResult = { raw ->
+                        showScanner = false
+                        val url = extractGithubUrl(raw)
+                        vm.onInputChange(url)
+                        vm.loadReleases(force = false)
+                        scope.launch { snackbar.showSnackbar("已从扫码填入链接") }
+                    },
+                    onClose = { showScanner = false },
+                )
+            }
+        }
     }
 
     Scaffold(
@@ -141,6 +174,9 @@ fun MainScreen(vm: MainViewModel) {
                     singleLine = true,
                     trailingIcon = {
                         Row {
+                            IconButton(onClick = { requestCamera.launch(Manifest.permission.CAMERA) }) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码填入链接")
+                            }
                             if (ui.input.isNotEmpty()) {
                                 IconButton(onClick = { vm.onInputChange("") }) {
                                     Icon(Icons.Default.Close, contentDescription = "清空链接")
