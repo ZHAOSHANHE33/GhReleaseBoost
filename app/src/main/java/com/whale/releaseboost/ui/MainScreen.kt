@@ -69,7 +69,7 @@ import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
 import com.whale.releaseboost.data.AssetTag
-import com.whale.releaseboost.data.DownloadedFile
+import com.whale.releaseboost.data.PublicDownload
 import com.whale.releaseboost.data.RankedAsset
 import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.extractGithubUrl
@@ -389,7 +389,7 @@ private fun TagBadge(text: String, bg: androidx.compose.ui.graphics.Color, fg: a
 @Composable
 private fun DownloadsDialog(
     vm: MainViewModel,
-    files: List<DownloadedFile>,
+    files: List<PublicDownload>,
     onDismiss: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
@@ -429,7 +429,7 @@ private fun DownloadsDialog(
                     HorizontalDivider(Modifier.padding(vertical = 8.dp))
                     LazyColumn(Modifier.fillMaxWidth().sizeIn(maxHeight = 360.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        items(files, key = { it.file.absolutePath }) { item ->
+                        items(files, key = { it.uri.toString() }) { item ->
                             Row(
                                 Modifier.fillMaxWidth().padding(vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -452,10 +452,10 @@ private fun DownloadsDialog(
                                         if (!AppInstaller.canInstall(context)) {
                                             AppInstaller.openInstallPermission(context)
                                         } else {
-                                            AppInstaller.installApk(context, item.file)
+                                            AppInstaller.installUri(context, item.uri)
                                         }
                                     } else {
-                                        AppInstaller.openFile(context, item.file)
+                                        AppInstaller.openUri(context, item.uri)
                                     }
                                 }) { Icon(Icons.Default.OpenInNew, contentDescription = "打开/安装") }
                                 IconButton(onClick = {

@@ -7,13 +7,16 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import androidx.core.content.FileProvider
 import com.whale.releaseboost.MainActivity
 import com.whale.releaseboost.R
 import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.DownloadProgress
 import com.whale.releaseboost.data.Outcome
+import com.whale.releaseboost.data.PublicDownloads
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -22,6 +25,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+
+/** 一次下载完成的结果：文件 Uri（公共 MediaStore 或回退的 FileProvider）+ 名称 + 是否更新包。 */
+data class FinishedDownload(val uriString: String, val name: String, val isUpdate: Boolean)
 
 /**
  * 前台服务 + 通知栏实时进度。
@@ -77,8 +83,21 @@ class DownloadService : Service() {
             }
             when (result) {
                 is Outcome.Success -> {
-                    _finished.value = result.data.absolutePath to isUpdate
-                    nm.notify(NOTIFICATION_ID, buildNotification(name, 100, 0, "下载完成，点击安装", false))
+                    // 发布到公共 Download/GhReleaseBoost，让系统文件管理器可见；失败则保留私有文件。
+                    val publicUri = PublicDownloads.publish(applicationContext, result.data, isUpdate)
+                    val targetUri: Uri
+                    if (publicUri != null) {
+                        result.data.delete()
+                        targetUri = publicUri
+                    } else {
+                        targetUri = FileProvider.getUriForFile(
+                            applicationContext,
+                            "${packageName}.fileprovider",
+                            result.data,
+                        )
+                    }
+                    _finished.value = FinishedDownload(targetUri.toString(), name, isUpdate)
+                    nm.notify(NOTIFICATION_ID, buildNotification(name, 100, 0, "下载完成 · 已存入 Download/${PublicDownloads.SUBDIR}", false))
                 }
                 is Outcome.Error -> {
                     _error.value = result.message
@@ -177,8 +196,8 @@ class DownloadService : Service() {
         val progress: StateFlow<DownloadProgress> = _progress
         private val _active = MutableStateFlow(false)
         val active: StateFlow<Boolean> = _active
-        private val _finished = MutableStateFlow<Pair<String, Boolean>?>(null)
-        val finished: StateFlow<Pair<String, Boolean>?> = _finished
+        private val _finished = MutableStateFlow<FinishedDownload?>(null)
+        val finished: StateFlow<FinishedDownload?> = _finished
         private val _error = MutableStateFlow<String?>(null)
         val error: StateFlow<String?> = _error
 

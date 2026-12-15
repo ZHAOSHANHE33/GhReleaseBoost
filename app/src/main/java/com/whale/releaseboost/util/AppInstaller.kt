@@ -32,6 +32,11 @@ object AppInstaller {
         } else {
             Uri.fromFile(file)
         }
+        installUri(context, uri)
+    }.getOrDefault(false)
+
+    /** 从 Uri 安装 APK（公共 Download 用 MediaStore Uri，私有回退用 FileProvider Uri）。 */
+    fun installUri(context: Context, uri: Uri): Boolean = runCatching {
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -71,6 +76,13 @@ object AppInstaller {
     fun openFile(context: Context, file: File, mime: String = "*/*") {
         runCatching {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            openUri(context, uri, mime)
+        }
+    }
+
+    /** 从 Uri 打开文件（公共 Download 文件）。 */
+    fun openUri(context: Context, uri: Uri, mime: String = "*/*") {
+        runCatching {
             context.startActivity(Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

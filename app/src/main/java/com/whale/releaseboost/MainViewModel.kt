@@ -5,10 +5,9 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.whale.releaseboost.data.Asset
-import com.whale.releaseboost.data.DownloadedFile
-import com.whale.releaseboost.data.DownloadedFiles
-import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.Outcome
+import com.whale.releaseboost.data.PublicDownload
+import com.whale.releaseboost.data.PublicDownloads
 import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.ReleaseRepository
 import com.whale.releaseboost.data.SelfUpdater
@@ -33,7 +32,6 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = ReleaseRepository(app)
     private val self = SelfUpdater(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
-    private val files = DownloadedFiles(app)
 
     private val _ui = MutableStateFlow(MainUiState())
     val ui: StateFlow<MainUiState> = _ui
@@ -46,19 +44,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _dynamicColor = MutableStateFlow(prefs.getBoolean("dynamic", true))
     val dynamicColor: StateFlow<Boolean> = _dynamicColor
 
-    private val _downloads = MutableStateFlow<List<DownloadedFile>>(files.list())
-    val downloads: StateFlow<List<DownloadedFile>> = _downloads
+    private val ctx: Application get() = getApplication()
 
-    fun refreshDownloads() { _downloads.value = files.list() }
+    private val _downloads = MutableStateFlow<List<PublicDownload>>(PublicDownloads.list(ctx))
+    val downloads: StateFlow<List<PublicDownload>> = _downloads
 
-    fun deleteDownload(item: DownloadedFile): Boolean {
-        val ok = files.delete(item)
+    fun refreshDownloads() { _downloads.value = PublicDownloads.list(ctx) }
+
+    fun deleteDownload(item: PublicDownload): Boolean {
+        val ok = PublicDownloads.delete(ctx, item)
         refreshDownloads()
         return ok
     }
 
     fun clearDownloads(): Int {
-        val n = files.clearAll()
+        val n = PublicDownloads.clearAll(ctx)
         refreshDownloads()
         return n
     }

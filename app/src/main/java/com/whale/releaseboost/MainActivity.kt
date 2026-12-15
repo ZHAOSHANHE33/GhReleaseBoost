@@ -42,15 +42,14 @@ class MainActivity : ComponentActivity() {
                 MainScreen(vm)
             }
 
-            finished?.let { (path, isUpdate) ->
-                androidx.compose.runtime.LaunchedEffect(path) {
+            finished?.let { done ->
+                androidx.compose.runtime.LaunchedEffect(done.uriString) {
                     vm.refreshDownloads()
-                    val file = java.io.File(path)
-                    if (file.exists() && path.endsWith(".apk", true)) {
+                    if (done.name.endsWith(".apk", true)) {
                         if (!AppInstaller.canInstall(this@MainActivity)) {
                             AppInstaller.openInstallPermission(this@MainActivity)
                         } else {
-                            AppInstaller.installApk(this@MainActivity, file)
+                            AppInstaller.installUri(this@MainActivity, Uri.parse(done.uriString))
                         }
                     }
                     DownloadService.clearEvents()
