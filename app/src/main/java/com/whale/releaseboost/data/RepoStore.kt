@@ -6,6 +6,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -104,22 +107,19 @@ class RepoStore(private val context: Context) {
                     return@withContext TokenInfo("", emptyList(), "Token 无效或过期（HTTP ${resp.code}）")
                 }
                 val body = resp.body?.string().orEmpty()
-                val obj = runCatching { json.parseToJsonElement(body).kotlinx.serialization.json.jsonObject }
-                    .getOrNull()
-                val login = obj?.get("login")?.kotlinx.serialization.json.jsonPrimitive?.content.orEmpty()
+                val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                val login = obj?.get("login")?.jsonPrimitive?.content.orEmpty()
                 val repos = mutableListOf<String>()
                 var page = 1
                 while (page <= 5) {
                     val repoReq = auth("user/repos?per_page=100&page=$page&sort=updated")
                     http.newCall(repoReq).execute().use { r ->
                         if (!r.isSuccessful) return@withContext TokenInfo(login, repos, "读取仓库列表失败（HTTP ${r.code}）")
-                        val arr = json.parseToJsonElement(r.body?.string().orEmpty()).kotlinx.serialization.json.jsonArray
+                        val arr = json.parseToJsonElement(r.body?.string().orEmpty()).jsonArray
                         if (arr.isEmpty()) return@withContext TokenInfo(login, repos, null)
                         arr.forEach { el ->
-                            val full = el.kotlinx.serialization.json.jsonObject["full_name"]
-                                ?.kotlinx.serialization.json.jsonPrimitive?.content.orEmpty()
-                            val priv = el.kotlinx.serialization.json.jsonObject["private"]
-                                ?.kotlinx.serialization.json.jsonPrimitive?.content
+                            val full = el.jsonObject["full_name"]?.jsonPrimitive?.content.orEmpty()
+                            val priv = el.jsonObject["private"]?.jsonPrimitive?.content
                             if (full.isNotBlank()) repos.add(full + if (priv == "true") " (私有)" else "")
                         }
                         if (arr.size < 100) return@withContext TokenInfo(login, repos, null)

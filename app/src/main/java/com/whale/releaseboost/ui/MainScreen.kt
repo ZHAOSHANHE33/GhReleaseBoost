@@ -181,8 +181,8 @@ fun MainScreen(vm: MainViewModel) {
                         selectedIndex = tab.ordinal,
                         backdrop = backdrop,
                         renderer = renderer,
-                        showSelectionIndicator = true,
-                        onSelection = { tab = Tab.entries[it] },
+                        visible = true,
+                        onSelection = { i: Int -> tab = Tab.entries[i] },
                     )
                 } else {
                     FallbackBottomBar(tab, onSelect = { tab = it })
