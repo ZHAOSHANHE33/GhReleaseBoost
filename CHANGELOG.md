@@ -2,6 +2,18 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.0.7] — 2026-12-17
+
+下载通道逻辑修复版。
+
+### 修复
+- **填了 Token 导致加速全部失效**：此前只要设置 Token，公开仓库的附件（同样带 `asset.id`）也被判为私有、走鉴权直连，跳过全部镜像测速/换源/并发加速
+- 改为**先走多源加速、失败才回退鉴权直连**：公开包照常加速；私有仓库匿名访问返回 404 后，自动用 Token 鉴权直连兜底，凭据始终不进镜像
+- 自更新通道不受影响，天然只走加速
+
+### 改进
+- 通知栏/流体云的下载小图标由通用下载箭头换成 App 角色剪影（通知小图标按系统要求为单色）
+
 ## [v2.0.6] — 2026-12-17
 
 交互打磨版。
@@ -100,6 +112,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.0.7]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.7
 [v2.0.6]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.6
 [v2.0.5]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.5
 [v2.0.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.4
