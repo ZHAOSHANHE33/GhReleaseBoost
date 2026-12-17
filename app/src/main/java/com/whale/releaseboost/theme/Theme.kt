@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.itos.coui.theme.LocalCouiDarkTheme
+import com.whale.releaseboost.CouiGate
 
 /** 主题模式：跟随系统 / 浅色 / 深色。动态取色在 Android 12+ 生效。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -55,8 +56,18 @@ fun GhReleaseBoostTheme(
         if (dark) DarkColors else LightColors
     }
     MaterialTheme(colorScheme = colors) {
-        // 让 COUI 凝光组件跟随 App 的深浅模式（而非仅系统设置）。
-        CompositionLocalProvider(LocalCouiDarkTheme provides dark) {
+        // COUI 凝光组件跟随 App 深浅模式；COUI 被禁用时直接渲染内容，
+        // 避免 COUI 静态初始化失败导致整个主题（进而整个 App）崩溃。
+        // 只把「取 LocalCouiDarkTheme 这个对象」这一步包起来，content() 放在外面，
+        // 避免把业务 compose 内容一起吞掉导致重复执行。
+        val provided = if (CouiGate.enabled) {
+            runCatching { LocalCouiDarkTheme provides dark }
+                .getOrElse { CouiGate.disable("LocalCouiDarkTheme 不可用", it); null }
+        } else null
+
+        if (provided != null) {
+            CompositionLocalProvider(provided) { content() }
+        } else {
             content()
         }
     }
