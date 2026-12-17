@@ -788,7 +788,7 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                 Text("版本 ${com.whale.releaseboost.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = { vm.token = token; onDismiss() }) { Text("保存") } },
+        confirmButton = { TextButton(onClick = { vm.saveTokenAndVerify(token); onDismiss() }) { Text("保存") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
     )
 }
