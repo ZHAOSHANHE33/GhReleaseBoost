@@ -1,6 +1,8 @@
 package com.whale.releaseboost.ui
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -22,7 +24,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -49,6 +54,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -135,7 +142,11 @@ fun MainScreen(vm: MainViewModel) {
             onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
         )
     }
-    if (showTokenCheck) TokenCheckDialog(vm, onDismiss = { showTokenCheck = false })
+    if (showTokenCheck) TokenCheckDialog(
+        vm,
+        onDismiss = { showTokenCheck = false },
+        onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+    )
     if (confirmClearHistory) {
         AlertDialog(
             onDismissRequest = { confirmClearHistory = false },
@@ -199,7 +210,36 @@ fun MainScreen(vm: MainViewModel) {
                     },
                 )
             },
-            snackbarHost = { SnackbarHost(snackbar) },
+            // 提示卡抬到悬浮底栏上方，避免与底栏重叠/被遮挡；外观用圆角卡片，不再用默认黑条。
+            snackbarHost = {
+                SnackbarHost(
+                    hostState = snackbar,
+                    modifier = Modifier.padding(bottom = 96.dp, start = 24.dp, end = 24.dp),
+                ) { data ->
+                    Card(
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = couiColors.card,
+                            contentColor = couiColors.title,
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = couiColors.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(data.visuals.message, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            },
         ) { padding ->
             Box(
                 Modifier
@@ -411,14 +451,18 @@ private fun FavoriteTab(
 
 @Composable
 private fun ToolRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, colors: CouiPageColors, onClick: () -> Unit) {
+    // 整行可点，右侧用「>」表示进入；不再用方形外链图标（容易被误认为分享）。
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.title)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.accent)
         Spacer(Modifier.size(12.dp))
         Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.title, modifier = Modifier.weight(1f))
-        IconButton(onClick = onClick) { Icon(Icons.Default.OpenInNew, contentDescription = label, tint = colors.title) }
+        Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.summary)
     }
 }
 
@@ -601,14 +645,33 @@ private fun DownloadsDialog(vm: MainViewModel, files: List<PublicDownload>, onDi
 }
 
 @Composable
-private fun TokenCheckDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+private fun TokenCheckDialog(
+    vm: MainViewModel,
+    onDismiss: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
     val state by vm.tokenCheck.collectAsState()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { vm.verifyToken() }
+
+    fun copy(text: String, label: String) {
+        clipboard.setText(AnnotatedString(text))
+        onMessage("已复制$label")
+    }
+    fun openReleases(fullName: String, isPrivate: Boolean) {
+        // 私有仓库带 token 打开网页需要浏览器自带登录态；这里只负责打开仓库页，提示用户自行登录。
+        val url = "https://github.com/$fullName/releases"
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+            .onFailure { onMessage("无法打开浏览器，请手动访问 $url") }
+        if (isPrivate) onMessage("私有仓库请在浏览器登录同一账号后查看")
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Token 校验") },
         text = {
-            Column(Modifier.fillMaxWidth().sizeIn(maxHeight = 420.dp)) {
+            Column(Modifier.fillMaxWidth().sizeIn(maxHeight = 480.dp)) {
                 when {
                     state.checking -> Row(verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.padding(8.dp)); Text("正在校验…")
@@ -616,9 +679,59 @@ private fun TokenCheckDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     state.error != null -> Text(state.error!!, color = MaterialTheme.colorScheme.error)
                     else -> {
                         Text("已登录：${state.login}", style = MaterialTheme.typography.titleSmall)
-                        Text("可访问仓库（${state.repos.size}）：", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp))
+
+                        // 权限范围说明：能否列私有仓库取决于 Token 的 scope。
+                        val scopes = state.scopes.split(',').map { it.trim() }.filter { it.isNotBlank() }
+                        val hasFullRepo = "repo" in scopes
+                        val hasPublicRepo = "public_repo" in scopes
+                        val scopeHint = when {
+                            hasFullRepo -> "完整仓库权限（含私有）"
+                            hasPublicRepo -> "仅公开仓库权限（private 不会列出）"
+                            scopes.isNotEmpty() -> scopes.joinToString(" · ")
+                            else -> "细粒度 Token 或权限未公开"
+                        }
+                        Text("权限范围：$scopeHint", style = MaterialTheme.typography.bodySmall,
+                            color = if (hasFullRepo) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp))
+                        Text(
+                            "看不到私有仓库？Classic Token 需勾选 repo；细粒度 Token 需把该私有仓库加入 Repository access 并给 Contents 只读。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("可访问仓库（${state.repos.size}）：", style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TextButton(onClick = {
+                                copy(state.repos.joinToString("\n") { it.fullName }, "全部仓库名")
+                            }) { Text("复制全部") }
+                        }
                         LazyColumn(Modifier.fillMaxWidth()) {
-                            items(state.repos) { r -> Text("· $r", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 2.dp)) }
+                            items(state.repos, key = { it.fullName }) { r ->
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clickable { openReleases(r.fullName, r.private) }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("${r.fullName}${if (r.private) " · 私有" else ""}",
+                                            style = MaterialTheme.typography.bodySmall)
+                                        Text("点按打开 Releases", style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    IconButton(onClick = { copy(r.fullName, "仓库名") }) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = "复制 ${r.fullName}",
+                                            modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
