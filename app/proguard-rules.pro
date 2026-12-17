@@ -15,6 +15,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 
+# COUI-Kit：Compose 编译器生成的实现与主题反射不能裁剪，否则运行时 NoClassDefFoundError 闪退。
+-keep class com.itos.coui.** { *; }
+-keep class ** extends com.itos.coui.** { *; }
+-dontwarn com.itos.coui.**
+
 # OkHttp 的可选依赖
 -dontwarn okhttp3.**
 -dontwarn okio.**
