@@ -87,6 +87,26 @@ class RepoStore(private val context: Context) {
     /** 可访问仓库：fullName 为 owner/repo，private 标记是否私有。 */
     data class TokenRepo(val fullName: String, val private: Boolean)
 
+    /**
+     * Token 可访问的「私有仓库」白名单。校验成功后写入，Token 变更时清空。
+     * 下载时只有命中白名单才走鉴权直连；公开仓库即使填了 Token 也走多源加速。
+     * 这样从源头避免「填了 Token 就全部不走加速」的问题。
+     */
+    fun savePrivateRepos(repos: List<TokenRepo>) {
+        val names = repos.filter { it.private }.map { it.fullName.lowercase() }
+        prefs.edit().putString("private_repos", json.encodeToString(names)).apply()
+    }
+
+    fun isPrivateRepo(owner: String, repo: String): Boolean {
+        if (owner.isBlank() || repo.isBlank()) return false
+        val names = runCatching {
+            json.decodeFromString<List<String>>(prefs.getString("private_repos", "[]")!!)
+        }.getOrDefault(emptyList())
+        return "$owner/$repo".lowercase() in names
+    }
+
+    fun clearPrivateRepos() { prefs.edit().remove("private_repos").apply() }
+
     data class TokenInfo(
         val login: String,
         val repos: List<TokenRepo>,
