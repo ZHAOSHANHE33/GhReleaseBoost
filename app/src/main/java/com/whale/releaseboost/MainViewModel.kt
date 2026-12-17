@@ -52,8 +52,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val ctx: Application get() = getApplication()
 
-    init { refreshCacheInfo() }
-
+    // 注意：init 块必须放在所有 StateFlow 属性之后。
+    // Kotlin 按源码顺序初始化，若此处提前 launch，Dispatchers.Main.immediate
+    // 会同步执行协程体，访问尚未初始化的 _cacheInfo 导致启动即 NPE。
     private val _downloads = MutableStateFlow<List<PublicDownload>>(PublicDownloads.list(ctx))
     val downloads: StateFlow<List<PublicDownload>> = _downloads
 
@@ -261,4 +262,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun sanitize(name: String): String =
         name.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifBlank { "download" }
+
+    // 放在最后：确保所有 StateFlow 属性都已初始化后再启动协程。
+    init { refreshCacheInfo() }
 }
