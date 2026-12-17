@@ -8,8 +8,10 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.itos.coui.theme.LocalCouiDarkTheme
 
 /** 主题模式：跟随系统 / 浅色 / 深色。动态取色在 Android 12+ 生效。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -52,5 +54,10 @@ fun GhReleaseBoostTheme(
     } else {
         if (dark) DarkColors else LightColors
     }
-    MaterialTheme(colorScheme = colors, content = content)
+    MaterialTheme(colorScheme = colors) {
+        // 让 COUI 凝光组件跟随 App 的深浅模式（而非仅系统设置）。
+        CompositionLocalProvider(LocalCouiDarkTheme provides dark) {
+            content()
+        }
+    }
 }

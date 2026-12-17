@@ -52,7 +52,6 @@ android {
             // AGP 9 新 DSL：optimization 替代 isMinifyEnabled/isShrinkResources。
             optimization {
                 enable = true
-                shrinkResources = true
             }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (rootProject.file("app/release-keystore.properties").exists()) {
