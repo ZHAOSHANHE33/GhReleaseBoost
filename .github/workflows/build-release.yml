@@ -111,6 +111,35 @@ jobs:
           name: GhReleaseBoost-${{ steps.ver.outputs.name }}
           path: out/*
 
+      - name: Extract release notes from CHANGELOG
+        id: notes
+        run: |
+          VER="${{ steps.ver.outputs.name }}"
+          python3 - <<'PY' > out/release-notes.md
+          import re, sys
+          ver = "${{ steps.ver.outputs.name }}"
+          try:
+              text = open("CHANGELOG.md", encoding="utf-8").read()
+          except FileNotFoundError:
+              text = ""
+          # 匹配 [vX.Y.Z] 段（兼容带 v 前缀与不带）
+          pat = re.compile(r"^## \[v?" + re.escape(ver) + r"\][^\n]*\n(.*?)(?=^## \[|\Z)", re.M | re.S)
+          m = pat.search(text)
+          if m:
+              body = m.group(1).strip()
+          else:
+              body = ""
+          lines = [l for l in body.splitlines() if not re.match(r"^\[v?", l.strip())]
+          notes = "\n".join(lines).strip()
+          print("## GhReleaseBoost v" + ver + "\n")
+          print(notes if notes else "- 常规构建发布，详细变更见仓库 CHANGELOG.md")
+          print("\n---\n")
+          print("安装包为 GitHub Actions 云端签名构建，SHA-256 见随附 `.sha256` 文件。")
+          print("App 内「检查更新」可直接覆盖安装。")
+          PY
+          echo "--- generated notes ---"
+          cat out/release-notes.md
+
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
@@ -119,16 +148,7 @@ jobs:
           name: Release ${{ steps.ver.outputs.name }}
           draft: false
           prerelease: false
-          body: |
-            ## Release 加速下载 v${{ steps.ver.outputs.name }}
-
-            - 多源并发测速，自动选最快的 GitHub 镜像
-            - 断点续传、慢速自动换源、SHA-256 校验
-            - 支持任意仓库 Release 浏览与下载
-            - 自更新：本页签名安装包可直接覆盖安装
-            - Material You 动态配色，跟随系统深浅
-
-            安装包 SHA-256 见随附 `.sha256` 文件。
+          body_path: out/release-notes.md
           files: |
             out/*.apk
             out/*.sha256
