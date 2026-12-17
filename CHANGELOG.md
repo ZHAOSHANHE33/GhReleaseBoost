@@ -2,6 +2,15 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.1.0] — 2026-12-17
+
+通知图标与收藏交互打磨版。
+
+### 改进
+- 通知栏/流体云改用 **App 真 logo**：卡片右侧新增彩色 `largeIcon`（与音乐通知的彩色头像一致，此前那个白色图标是系统拿 smallIcon 顶替的位置）；状态栏 smallIcon 改为真 logo 头部剪影，不再手绘假猫耳
+- 收藏列表默认**折叠**（超过 3 个时只显示前 3 项），点标题可展开/收起全部
+- Release 更新日志改为从本 CHANGELOG 自动提取对应版本内容，每个版本的发布说明不再千篇一律
+
 ## [v2.0.9] — 2026-12-17
 
 状态栏可读性修复版。
@@ -131,6 +140,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.1.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.0
 [v2.0.9]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.9
 [v2.0.8]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.8
 [v2.0.7]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.7
