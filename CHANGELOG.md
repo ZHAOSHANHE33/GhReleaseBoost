@@ -2,6 +2,18 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.0.8] — 2026-12-17
+
+下载通道判断重构版。
+
+### 修复
+- **填了 Token 公开包也下不动**：改用「私有仓库白名单」精准判断通道。校验 Token 时读取 `/user/repos` 的 `private` 标记，把私有仓库列表写入本机；下载时只有命中白名单才走鉴权直连，其余一律多源加速
+- 保存 Token 后自动静默校验并重建白名单，App 重启也会重建，无需手动点校验
+- 私有包直接鉴权直连，不再对每个镜像做 6 秒超时探测，消除「一直卡在 0%」的等待
+
+### 改进
+- 通知栏/流体云小图标由位图剪影改为**矢量猫耳头像**（对齐 Mei 的矢量做法），24dp 下清晰可辨，不再糊成一团
+
 ## [v2.0.7] — 2026-12-17
 
 下载通道逻辑修复版。
@@ -112,6 +124,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.0.8]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.8
 [v2.0.7]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.7
 [v2.0.6]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.6
 [v2.0.5]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.5
