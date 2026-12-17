@@ -401,8 +401,32 @@ private fun FavoriteTab(
     val favorites by vm.favorites.collectAsState()
     val cache by vm.cacheInfo.collectAsState()
     val context = LocalContext.current
+    // 收藏列表默认折叠：超过阈值时只显示前几项，点标题切换展开/收起。
+    var favoritesExpanded by remember { mutableStateOf(false) }
+    val collapsedCount = 3
+    val showAll = favoritesExpanded || favorites.size <= collapsedCount
+    val visibleFavorites = if (showAll) favorites else favorites.take(collapsedCount)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Spacer(Modifier.height(4.dp)); Text("收藏的仓库", style = MaterialTheme.typography.titleMedium, color = colors.title) }
+        item {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = favorites.size > collapsedCount) {
+                    favoritesExpanded = !favoritesExpanded
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("收藏的仓库（${favorites.size}）", style = MaterialTheme.typography.titleMedium, color = colors.title)
+                if (favorites.size > collapsedCount) {
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        if (favoritesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (favoritesExpanded) "收起" else "展开",
+                        tint = colors.accent,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        }
         if (favorites.isEmpty()) {
             item {
                 Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
@@ -413,7 +437,7 @@ private fun FavoriteTab(
                 }
             }
         }
-        items(favorites, key = { "${it.owner}/${it.repo}" }) { f ->
+        items(visibleFavorites, key = { "${it.owner}/${it.repo}" }) { f ->
             Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${f.owner}/${f.repo}", style = MaterialTheme.typography.titleSmall, color = colors.title)
