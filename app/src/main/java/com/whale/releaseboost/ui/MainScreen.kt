@@ -116,10 +116,12 @@ fun MainScreen(vm: MainViewModel) {
         else scope.launch { snackbar.showSnackbar("需要相机权限才能扫码") }
     }
     val downloads by vm.downloads.collectAsState()
+    val historyList by vm.history.collectAsState()
     val downloading by DownloadService.active.collectAsState()
     val progress by DownloadService.progress.collectAsState()
     // 凝光卡片配色：跟随 CouiTheme 的深浅状态，与财联社 CouiPageDefaults.themeColors 一致。
-    val couiDark by LocalCouiDarkTheme.current
+    // 注意 alpha20 的 LocalCouiDarkTheme.current 直接返回 Boolean，不能用 by 委托。
+    val couiDark = LocalCouiDarkTheme.current
     val couiColors = remember(couiDark) { CouiPageDefaults.themeColors(couiDark) }
 
     LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
@@ -134,11 +136,10 @@ fun MainScreen(vm: MainViewModel) {
     }
     if (showTokenCheck) TokenCheckDialog(vm, onDismiss = { showTokenCheck = false })
     if (confirmClearHistory) {
-        val count by vm.history.collectAsState()
         AlertDialog(
             onDismissRequest = { confirmClearHistory = false },
             title = { Text("清空下载历史") },
-            text = { Text("将删除全部 ${count.size} 条历史记录，不影响已下载文件。") },
+            text = { Text("将删除全部 ${historyList.size} 条历史记录，不影响已下载文件。") },
             confirmButton = {
                 TextButton(onClick = {
                     vm.clearHistory(); confirmClearHistory = false
@@ -191,11 +192,8 @@ fun MainScreen(vm: MainViewModel) {
                     // 按预览图收纳：下载/收藏页顶栏只留标题；历史页右上只放「清空」。
                     // 下载管理/检查更新/设置/Token 校验/清缓存统一放进收藏页工具区。
                     actions = {
-                        if (tab == Tab.HISTORY) {
-                            val historyCount by vm.history.collectAsState()
-                            if (historyCount.isNotEmpty()) {
-                                TextButton(onClick = { confirmClearHistory = true }) { Text("清空") }
-                            }
+                        if (tab == Tab.HISTORY && historyList.isNotEmpty()) {
+                            TextButton(onClick = { confirmClearHistory = true }) { Text("清空") }
                         }
                     },
                 )
