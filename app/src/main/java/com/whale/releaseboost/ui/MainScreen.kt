@@ -120,9 +120,10 @@ fun MainScreen(vm: MainViewModel) {
     val downloading by DownloadService.active.collectAsState()
     val progress by DownloadService.progress.collectAsState()
     // 凝光卡片配色：跟随 CouiTheme 的深浅状态，与财联社 CouiPageDefaults.themeColors 一致。
-    // 注意 alpha20 的 LocalCouiDarkTheme.current 直接返回 Boolean，不能用 by 委托。
-    val couiDark = LocalCouiDarkTheme.current
-    val couiColors = remember(couiDark) { CouiPageDefaults.themeColors(couiDark) }
+    // themeColors 本身是 @Composable，必须在组合作用域直接调用（不能塞进 remember 的 lambda）。
+    // LocalCouiDarkTheme.current 返回 Boolean?，用 == true 归一为非空 Boolean。
+    val couiDark = LocalCouiDarkTheme.current == true
+    val couiColors = CouiPageDefaults.themeColors(couiDark)
 
     LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
     LaunchedEffect(ui.error) { ui.error?.let { snackbar.showSnackbar(it) } }
