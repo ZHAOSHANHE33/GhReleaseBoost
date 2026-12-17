@@ -92,10 +92,9 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.9.1")
 
-    // COUI-Kit：ColorOS 17 凝光视效（模糊材质/轮廓光/跟手光/悬浮底栏）。
-    // coui-material3 会传递同版本的 coui 核心与 material3，实现主题跟随。
-    val couiVersion = "17.0.1"
-    implementation("io.github.itoseo:coui-material3:$couiVersion")
+    // COUI-Kit：与财联社电报同款核心库配方（原生 CouiTheme + 悬浮底栏），
+    // 不使用 coui-material3 适配层与 Coui.initialize（其在 ColorOS 17 上会导致启动闪退）。
+    implementation("io.github.itoseo:coui:0.0.1-alpha20")
 
     // 网络：OkHttp + kotlinx.serialization，独立客户端，不复用任何其它应用的拦截器。
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
