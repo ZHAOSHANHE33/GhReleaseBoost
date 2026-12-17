@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -32,8 +31,8 @@ data class FinishedDownload(val uriString: String, val name: String, val isUpdat
 
 /**
  * 前台服务 + 通知栏实时进度。
- * - Android 15 (API 35)+：Notification.ProgressStyle 胶囊进度条
- * - Android 16 (API 36)+：setRequestPromotedOngoing 提升为系统 Live Update
+ * - Android 15+：Notification.ProgressStyle 胶囊进度条
+ * - Android 16+：requestPromotedOngoing 提升为系统 Live Update
  * - 低版本：传统 setProgress 进度条
  * 下载放在服务里，退出 App 仍继续。
  */
@@ -147,19 +146,15 @@ class DownloadService : Service() {
             if (speed > 0) append("${speed / 1024} KB/s  ")
             append(source)
         }
-        // 通知卡片右侧显示彩色 App logo（流体云/Live Update 卡片会渲染 largeIcon），
-        // 与音乐通知右侧的彩色头像一致；smallIcon 仅用于状态栏单色剪影。
-        val largeIcon = BitmapFactory.decodeResource(resources, R.mipmap.ic_launcher)
-
         // 下载进行中：ProgressStyle + 请求提升为系统 Live Update（Android 16 原生）。
-        // 注意：ProgressStyle 分段长度默认求和为 100，setProgress 直接传 0..100 即可。
+        // ColorOS 流体云胶囊只渲染单色 smallIcon（用下载箭头），这是最稳的组合；
+        // ProgressStyle 分段长度默认求和为 100，setProgress 直接传 0..100 即可。
         if (ongoing && percent in 0..100) {
             val progressStyle = Notification.ProgressStyle()
                 .setProgress(percent.coerceIn(0, 100))
                 .setStyledByProgress(false)
             val builder = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_app)
-                .setLargeIcon(largeIcon)
+                .setSmallIcon(R.drawable.ic_stat_download)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(pi)
@@ -176,8 +171,7 @@ class DownloadService : Service() {
 
         // 完成 / 失败：普通通知，不请求提升。
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_app)
-            .setLargeIcon(largeIcon)
+            .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)
