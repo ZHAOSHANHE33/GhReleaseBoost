@@ -80,21 +80,26 @@ class DownloadService : Service() {
 
         scope.launch {
             val engine = DownloadEngine(applicationContext)
-            val privateMode = token.isNotBlank() && assetId > 0
-            val result = if (privateMode) {
-                engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { p ->
-                    _progress.value = p
-                    nm.notify(NOTIFICATION_ID, buildNotification(
-                        name, p.percent, p.bytesPerSecond, p.source, true,
-                    ))
-                }
+            // Token 只作为「加速失败后的回退」，不再用来判断是否私有：
+            // 公开仓库的 asset 同样带 id，填了 token 就走直连会让整套加速失效。
+            val canAuth = token.isNotBlank() && assetId > 0 &&
+                authOwner.isNotBlank() && authRepo.isNotBlank()
+            fun report(p: DownloadProgress) {
+                _progress.value = p
+                nm.notify(NOTIFICATION_ID, buildNotification(
+                    name, p.percent, p.bytesPerSecond, p.source, true,
+                ))
+            }
+            // 策略：有公开 URL 先走多源镜像加速；只有失败（私有仓库匿名必 404）才回退鉴权直连。
+            // 自更新不传 token，天然只走加速通道。凭据绝不拼进镜像 URL。
+            val result = if (url.isBlank() && canAuth) {
+                engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
             } else {
-                engine.download(url, File(path), size, sha) { p ->
-                    _progress.value = p
-                    nm.notify(NOTIFICATION_ID, buildNotification(
-                        name, p.percent, p.bytesPerSecond, p.source, true,
-                    ))
-                }
+                val fast = engine.download(url, File(path), size, sha) { report(it) }
+                if (fast is Outcome.Error && canAuth) {
+                    nm.notify(NOTIFICATION_ID, buildNotification(name, 0, 0, "加速不可用，切换鉴权直连", true))
+                    engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
+                } else fast
             }
             when (result) {
                 is Outcome.Success -> {
@@ -154,7 +159,7 @@ class DownloadService : Service() {
                 .setProgress(percent.coerceIn(0, 100))
                 .setStyledByProgress(false)
             val builder = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_download)
+                .setSmallIcon(R.drawable.ic_stat_app)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setContentIntent(pi)
@@ -171,7 +176,7 @@ class DownloadService : Service() {
 
         // 完成 / 失败：普通通知，不请求提升。
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_stat_download)
+            .setSmallIcon(R.drawable.ic_stat_app)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(pi)
