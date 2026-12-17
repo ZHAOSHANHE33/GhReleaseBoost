@@ -10,9 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.ViewModelProvider
 import com.itos.coui.theme.CouiTheme
 import com.whale.releaseboost.service.DownloadService
@@ -47,6 +49,15 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.SYSTEM -> systemDark
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true
+            }
+
+            // 状态栏/手势条图标明暗必须跟随 App 实际主题，而不是系统 uiMode。
+            // 用户可在 App 内单独切浅色/深色，values-night 不会随之切换；
+            // 不设置的话浅色背景上会渲染白色图标，时间/电量完全看不清。
+            LaunchedEffect(dark) {
+                val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !dark
+                controller.isAppearanceLightNavigationBars = !dark
             }
 
             CouiTheme(darkTheme = dark) {
