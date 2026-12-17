@@ -80,9 +80,10 @@ class DownloadService : Service() {
 
         scope.launch {
             val engine = DownloadEngine(applicationContext)
-            // Token 只作为「加速失败后的回退」，不再用来判断是否私有：
-            // 公开仓库的 asset 同样带 id，填了 token 就走直连会让整套加速失效。
-            val canAuth = token.isNotBlank() && assetId > 0 &&
+            // 是否走鉴权由 ViewModel 的「私有仓库白名单」决定，Service 只按传入参数执行：
+            // - 白名单命中（私有包）→ 传了 token，直接鉴权直连，不浪费镜像测速的超时时间；
+            // - 其余（公开包/自更新）→ 不传 token，走多源加速。凭据绝不拼进镜像 URL。
+            val privateMode = token.isNotBlank() && assetId > 0 &&
                 authOwner.isNotBlank() && authRepo.isNotBlank()
             fun report(p: DownloadProgress) {
                 _progress.value = p
@@ -90,16 +91,10 @@ class DownloadService : Service() {
                     name, p.percent, p.bytesPerSecond, p.source, true,
                 ))
             }
-            // 策略：有公开 URL 先走多源镜像加速；只有失败（私有仓库匿名必 404）才回退鉴权直连。
-            // 自更新不传 token，天然只走加速通道。凭据绝不拼进镜像 URL。
-            val result = if (url.isBlank() && canAuth) {
+            val result = if (privateMode) {
                 engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
             } else {
-                val fast = engine.download(url, File(path), size, sha) { report(it) }
-                if (fast is Outcome.Error && canAuth) {
-                    nm.notify(NOTIFICATION_ID, buildNotification(name, 0, 0, "加速不可用，切换鉴权直连", true))
-                    engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
-                } else fast
+                engine.download(url, File(path), size, sha) { report(it) }
             }
             when (result) {
                 is Outcome.Success -> {
