@@ -13,6 +13,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
+import com.itos.coui.theme.CouiTheme
 import com.whale.releaseboost.service.DownloadService
 import com.whale.releaseboost.theme.GhReleaseBoostTheme
 import com.whale.releaseboost.ui.MainScreen
@@ -34,25 +35,29 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            val mode by vm.themeMode.collectAsState()
-            val dynamic by vm.dynamicColor.collectAsState()
-            val finished by DownloadService.finished.collectAsState()
+            // 与财联社电报一致：最外层用 CouiTheme 提供 COUI 组件（凝光底栏）的配色/暗色上下文，
+            // 内层 GhReleaseBoostTheme 负责 Material 3 正文主题。两者职责不同，可安全叠加。
+            CouiTheme {
+                val mode by vm.themeMode.collectAsState()
+                val dynamic by vm.dynamicColor.collectAsState()
+                val finished by DownloadService.finished.collectAsState()
 
-            GhReleaseBoostTheme(mode = mode, dynamicColor = dynamic) {
-                MainScreen(vm)
-            }
+                GhReleaseBoostTheme(mode = mode, dynamicColor = dynamic) {
+                    MainScreen(vm)
+                }
 
-            finished?.let { done ->
-                androidx.compose.runtime.LaunchedEffect(done.uriString) {
-                    vm.refreshDownloads()
-                    if (done.name.endsWith(".apk", true)) {
-                        if (!AppInstaller.canInstall(this@MainActivity)) {
-                            AppInstaller.openInstallPermission(this@MainActivity)
-                        } else {
-                            AppInstaller.installUri(this@MainActivity, Uri.parse(done.uriString))
+                finished?.let { done ->
+                    androidx.compose.runtime.LaunchedEffect(done.uriString) {
+                        vm.refreshDownloads()
+                        if (done.name.endsWith(".apk", true)) {
+                            if (!AppInstaller.canInstall(this@MainActivity)) {
+                                AppInstaller.openInstallPermission(this@MainActivity)
+                            } else {
+                                AppInstaller.installUri(this@MainActivity, Uri.parse(done.uriString))
+                            }
                         }
+                        DownloadService.clearEvents()
                     }
-                    DownloadService.clearEvents()
                 }
             }
         }
