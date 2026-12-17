@@ -5,12 +5,16 @@ import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.whale.releaseboost.data.Asset
+import com.whale.releaseboost.data.CacheCleaner
 import com.whale.releaseboost.data.DownloadEngine
+import com.whale.releaseboost.data.FavoriteRepo
+import com.whale.releaseboost.data.HistoryEntry
 import com.whale.releaseboost.data.Outcome
 import com.whale.releaseboost.data.PublicDownload
 import com.whale.releaseboost.data.PublicDownloads
 import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.ReleaseRepository
+import com.whale.releaseboost.data.RepoStore
 import com.whale.releaseboost.data.SelfUpdater
 import com.whale.releaseboost.data.parseReleaseUrl
 import com.whale.releaseboost.service.DownloadService
@@ -32,6 +36,7 @@ data class MainUiState(
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = ReleaseRepository(app)
     private val self = SelfUpdater(app)
+    private val store = RepoStore(app)
     private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private val _ui = MutableStateFlow(MainUiState())
@@ -46,6 +51,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val dynamicColor: StateFlow<Boolean> = _dynamicColor
 
     private val ctx: Application get() = getApplication()
+
+    init { refreshCacheInfo() }
 
     private val _downloads = MutableStateFlow<List<PublicDownload>>(PublicDownloads.list(ctx))
     val downloads: StateFlow<List<PublicDownload>> = _downloads
@@ -62,6 +69,89 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val n = PublicDownloads.clearAll(ctx)
         refreshDownloads()
         return n
+    }
+
+    // ---------- 收藏 ----------
+    private val _favorites = MutableStateFlow<List<FavoriteRepo>>(store.favorites())
+    val favorites: StateFlow<List<FavoriteRepo>> = _favorites
+
+    private fun refreshFavorites() { _favorites.value = store.favorites() }
+
+    fun toggleFavorite(owner: String, repoName: String, version: String = ""): Boolean {
+        val added = store.toggleFavorite(owner, repoName, version)
+        refreshFavorites()
+        return added
+    }
+
+    fun isFavorite(owner: String, repoName: String): Boolean = store.isFavorite(owner, repoName)
+
+    fun clearFavorites() { favorites.value.forEach { store.removeFavorite(it.owner, it.repo) }; refreshFavorites() }
+
+    /** 收藏页「查更新」：填入链接并强制刷新，拿到最新版本后回填收藏记录。 */
+    fun checkFavoriteUpdate(item: FavoriteRepo) {
+        val full = "${item.owner}/${item.repo}"
+        onInputChange("https://github.com/$full")
+        _ui.value = _ui.value.copy(loading = true, error = null)
+        viewModelScope.launch {
+            when (val result = repo.releases(item.owner, item.repo, force = true)) {
+                is Outcome.Success -> {
+                    val newest = result.data.firstOrNull()?.versionName.orEmpty()
+                    store.updateFavoriteVersion(item.owner, item.repo, newest)
+                    refreshFavorites()
+                    _ui.value = _ui.value.copy(
+                        loading = false,
+                        releases = result.data,
+                        querySource = "已加载 $full · ${result.data.size} 个 Release",
+                    )
+                }
+                is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
+            }
+        }
+    }
+
+    // ---------- 下载历史 ----------
+    private val _history = MutableStateFlow<List<HistoryEntry>>(store.history())
+    val history: StateFlow<List<HistoryEntry>> = _history
+
+    private fun refreshHistory() { _history.value = store.history() }
+
+    fun clearHistory() { store.clearHistory(); refreshHistory() }
+
+    // ---------- Token 校验 ----------
+    data class TokenCheckState(
+        val checking: Boolean = false,
+        val login: String = "",
+        val repos: List<String> = emptyList(),
+        val error: String? = null,
+    )
+    private val _tokenCheck = MutableStateFlow(TokenCheckState())
+    val tokenCheck: StateFlow<TokenCheckState> = _tokenCheck
+
+    fun verifyToken() {
+        _tokenCheck.value = TokenCheckState(checking = true)
+        viewModelScope.launch {
+            val info = store.verifyToken(repo.token)
+            _tokenCheck.value = TokenCheckState(
+                checking = false,
+                login = info.login,
+                repos = info.repos,
+                error = info.error,
+            )
+        }
+    }
+
+    // ---------- 缓存清理 ----------
+    private val _cacheInfo = MutableStateFlow<Pair<Int, Long>>(0 to 0L)
+    val cacheInfo: StateFlow<Pair<Int, Long>> = _cacheInfo
+
+    fun refreshCacheInfo() {
+        viewModelScope.launch { _cacheInfo.value = CacheCleaner.size(ctx) }
+    }
+
+    suspend fun clearCache(): CacheCleaner.Result {
+        val result = CacheCleaner.clean(ctx)
+        refreshCacheInfo()
+        return result
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -115,10 +205,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         repoName: String,
         isUpdate: Boolean = false,
         siblings: List<Asset> = emptyList(),
+        version: String = "",
     ) {
         val app = getApplication<Application>()
         val dir = File(app.filesDir, if (isUpdate) "updates" else "downloads")
         val dest = File(dir, sanitize(asset.name))
+        // 记录下载历史（自更新不算）
+        if (!isUpdate && owner.isNotBlank() && repoName.isNotBlank()) {
+            store.addHistory(owner, repoName, version, asset.name)
+            refreshHistory()
+        }
         viewModelScope.launch {
             // 所有下载都尽量拿摘要（API digest 或同名 .sha256），拿不到才退化为只校验长度。
             val sha = DownloadEngine(app).digestFor(asset, siblings)

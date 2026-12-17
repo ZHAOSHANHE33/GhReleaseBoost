@@ -42,7 +42,7 @@ jobs:
           echo "Using sdkmanager: $TOOLS/sdkmanager"
           yes | "$TOOLS/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$TOOLS/sdkmanager" --install "platform-tools" "platforms;android-37.1" \
-            "build-tools;36.0.0" 2>&1 | tail -20
+            "build-tools;37.0.0" "build-tools;36.0.0" 2>&1 | tail -20
           echo "$TOOLS" >> "$GITHUB_PATH"
 
       - name: Cache Gradle
