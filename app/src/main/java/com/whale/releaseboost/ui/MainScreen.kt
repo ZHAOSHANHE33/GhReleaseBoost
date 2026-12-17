@@ -1,7 +1,6 @@
 package com.whale.releaseboost.ui
 
 import android.Manifest
-import android.os.Build
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,8 +46,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -73,12 +70,10 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
-import com.whale.releaseboost.CouiGate
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
@@ -149,7 +144,8 @@ fun MainScreen(vm: MainViewModel) {
     }
 
     // COUI 凝光底栏需要正文背景源；正文节点挂到这个源上，底栏在源之外采样。
-    val backdrop = rememberCouiBackdropSafe()
+    // 与财联社电报同款：rememberCouiBackdrop() 直接创建，不初始化、不包 CouiTheme。
+    val backdrop = rememberCouiBackdrop()
     val navItems = listOf(
         CouiNavigationItem("下载", Icons.Default.Download, Icons.Default.Download),
         CouiNavigationItem("收藏", Icons.Default.Star, Icons.Default.Star),
@@ -175,42 +171,21 @@ fun MainScreen(vm: MainViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            val canUseCoui = CouiGate.enabled &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
-                backdrop != null
-            if (canUseCoui && backdrop != null) {
-                val renderer = remember {
-                    runCatching { com.itos.coui.effect.CouiFloatingRenderer() }
-                        .getOrElse { CouiGate.disable("CouiFloatingRenderer 构造失败", it); null }
-                }
-                if (renderer != null) {
-                    // 注意：Compose 不允许在 try-catch 里调用 composable。
-                    // 渲染期崩溃由 GhApp 注册的 UncaughtExceptionHandler 捕获，
-                    // 下次启动自动 force_off 降级到 FallbackBottomBar。
-                    CouiNavigationBar(
-                        items = navItems,
-                        selectedIndex = tab.ordinal,
-                        backdrop = backdrop,
-                        renderer = renderer,
-                        visible = true,
-                        onSelection = { i: Int -> tab = Tab.entries[i] },
-                    )
-                } else {
-                    FallbackBottomBar(tab, onSelect = { tab = it })
-                }
-            } else {
-                FallbackBottomBar(tab, onSelect = { tab = it })
-            }
+            // 与财联社电报完全一致的 COUI 悬浮底栏写法：
+            // items + selectedIndex(Int) + backdrop + onSelection，无 renderer/visible。
+            CouiNavigationBar(
+                items = navItems,
+                selectedIndex = tab.ordinal,
+                backdrop = backdrop,
+                onSelection = { i: Int -> tab = Tab.entries[i] },
+            )
         },
     ) { padding ->
         Box(
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .then(if (CouiGate.enabled && backdrop != null) {
-                    runCatching { Modifier.couiBackdrop(backdrop) }
-                        .getOrElse { CouiGate.disable("couiBackdrop 应用失败", it); Modifier }
-                } else Modifier)
+                .couiBackdrop(backdrop)
                 .background(MaterialTheme.colorScheme.background)
         ) {
             when (tab) {
@@ -234,34 +209,6 @@ fun MainScreen(vm: MainViewModel) {
                 Tab.FAVORITE -> FavoriteTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, onTokenCheck = { showTokenCheck = true }, scope, snackbar)
                 Tab.HISTORY -> HistoryTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, scope, snackbar)
             }
-        }
-    }
-}
-
-@Composable
-private fun rememberCouiBackdropSafe(): CouiBackdrop? {
-    if (!CouiGate.enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-    // rememberCouiBackdrop 是 composable，不能用 try-catch 包。
-    // 其构造失败由 GhApp 的 UncaughtExceptionHandler 记录并在下次启动降级。
-    return rememberCouiBackdrop()
-}
-
-@Composable
-private fun FallbackBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
-    NavigationBar {
-        Tab.entries.forEach { t ->
-            val label = when (t) { Tab.DOWNLOAD -> "下载"; Tab.FAVORITE -> "收藏"; Tab.HISTORY -> "历史" }
-            NavigationBarItem(
-                selected = current == t,
-                onClick = { onSelect(t) },
-                icon = {
-                    Icon(
-                        when (t) { Tab.DOWNLOAD -> Icons.Default.Download; Tab.FAVORITE -> Icons.Default.Star; Tab.HISTORY -> Icons.Default.History },
-                        contentDescription = null,
-                    )
-                },
-                label = { Text(label) },
-            )
         }
     }
 }
