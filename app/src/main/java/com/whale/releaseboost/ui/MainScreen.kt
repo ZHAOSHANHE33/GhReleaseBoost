@@ -4,9 +4,9 @@ import android.Manifest
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -72,8 +72,12 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.layout.CouiPageColors
+import com.itos.coui.layout.CouiPageDefaults
+import com.itos.coui.layout.Group
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
+import com.itos.coui.theme.LocalCouiDarkTheme
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
@@ -103,6 +107,7 @@ fun MainScreen(vm: MainViewModel) {
     var showDownloads by remember { mutableStateOf(false) }
     var showScanner by remember { mutableStateOf(false) }
     var showTokenCheck by remember { mutableStateOf(false) }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
     val requestCamera = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -113,6 +118,9 @@ fun MainScreen(vm: MainViewModel) {
     val downloads by vm.downloads.collectAsState()
     val downloading by DownloadService.active.collectAsState()
     val progress by DownloadService.progress.collectAsState()
+    // 凝光卡片配色：跟随 CouiTheme 的深浅状态，与财联社 CouiPageDefaults.themeColors 一致。
+    val couiDark by LocalCouiDarkTheme.current
+    val couiColors = remember(couiDark) { CouiPageDefaults.themeColors(couiDark) }
 
     LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
     LaunchedEffect(ui.error) { ui.error?.let { snackbar.showSnackbar(it) } }
@@ -125,6 +133,21 @@ fun MainScreen(vm: MainViewModel) {
         )
     }
     if (showTokenCheck) TokenCheckDialog(vm, onDismiss = { showTokenCheck = false })
+    if (confirmClearHistory) {
+        val count by vm.history.collectAsState()
+        AlertDialog(
+            onDismissRequest = { confirmClearHistory = false },
+            title = { Text("清空下载历史") },
+            text = { Text("将删除全部 ${count.size} 条历史记录，不影响已下载文件。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    vm.clearHistory(); confirmClearHistory = false
+                    scope.launch { snackbar.showSnackbar("历史已清空") }
+                }) { Text("确认") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("取消") } },
+        )
+    }
     if (showScanner) {
         Dialog(onDismissRequest = { showScanner = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Box(Modifier.fillMaxSize()) {
@@ -165,31 +188,13 @@ fun MainScreen(vm: MainViewModel) {
                         Tab.FAVORITE -> "我的收藏"
                         Tab.HISTORY -> "下载历史"
                     }) },
+                    // 按预览图收纳：下载/收藏页顶栏只留标题；历史页右上只放「清空」。
+                    // 下载管理/检查更新/设置/Token 校验/清缓存统一放进收藏页工具区。
                     actions = {
-                        when (tab) {
-                            Tab.DOWNLOAD -> {
-                                IconButton(onClick = { vm.refreshDownloads(); showDownloads = true }) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
-                                }
-                                IconButton(onClick = { vm.checkSelfUpdate() }) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "检查更新")
-                                }
-                                IconButton(onClick = { showSettings = true }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "设置")
-                                }
-                            }
-                            Tab.FAVORITE -> {
-                                IconButton(onClick = { showSettings = true }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "设置")
-                                }
-                            }
-                            Tab.HISTORY -> {
-                                IconButton(onClick = { vm.refreshDownloads(); showDownloads = true }) {
-                                    Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
-                                }
-                                IconButton(onClick = { showSettings = true }) {
-                                    Icon(Icons.Default.Settings, contentDescription = "设置")
-                                }
+                        if (tab == Tab.HISTORY) {
+                            val historyCount by vm.history.collectAsState()
+                            if (historyCount.isNotEmpty()) {
+                                TextButton(onClick = { confirmClearHistory = true }) { Text("清空") }
                             }
                         }
                     },
@@ -207,7 +212,7 @@ fun MainScreen(vm: MainViewModel) {
             ) {
             when (tab) {
                 Tab.DOWNLOAD -> DownloadTab(
-                    vm = vm, ui = ui, expandedTag = expandedTag,
+                    vm = vm, ui = ui, expandedTag = expandedTag, colors = couiColors,
                     onExpand = { expandedTag = if (expandedTag == it) null else it },
                     onScan = { requestCamera.launch(Manifest.permission.CAMERA) },
                     onPaste = { clipboard.getText()?.let { vm.onInputChange(it.text) } },
@@ -223,8 +228,14 @@ fun MainScreen(vm: MainViewModel) {
                         )
                     },
                 )
-                Tab.FAVORITE -> FavoriteTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, onTokenCheck = { showTokenCheck = true }, scope, snackbar)
-                Tab.HISTORY -> HistoryTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, scope, snackbar)
+                Tab.FAVORITE -> FavoriteTab(
+                    vm, colors = couiColors, onGotoDownload = { tab = Tab.DOWNLOAD },
+                    onTokenCheck = { showTokenCheck = true },
+                    onDownloads = { vm.refreshDownloads(); showDownloads = true },
+                    onSettings = { showSettings = true },
+                    scope, snackbar,
+                )
+                Tab.HISTORY -> HistoryTab(vm, colors = couiColors, onGotoDownload = { tab = Tab.DOWNLOAD })
             }
             }
         }
@@ -247,6 +258,7 @@ private fun DownloadTab(
     vm: MainViewModel,
     ui: com.whale.releaseboost.MainUiState,
     expandedTag: String?,
+    colors: CouiPageColors,
     onExpand: (String) -> Unit,
     onScan: () -> Unit,
     onPaste: () -> Unit,
@@ -303,12 +315,12 @@ private fun DownloadTab(
                 Text(ui.querySource, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (downloading) {
-                Card(Modifier.fillMaxWidth()) {
+                Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("正在下载 ${progress.percent}%", style = MaterialTheme.typography.titleSmall)
+                            Text("正在下载 ${progress.percent}%", style = MaterialTheme.typography.titleSmall, color = colors.title)
                             if (progress.bytesPerSecond > 0) {
-                                Text("${progress.bytesPerSecond / 1024} KB/s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("${progress.bytesPerSecond / 1024} KB/s", style = MaterialTheme.typography.bodySmall, color = colors.summary)
                             }
                         }
                         LinearProgressIndicator(progress = { progress.percent.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth())
@@ -318,7 +330,7 @@ private fun DownloadTab(
                                 if (progress.resumed) append(" · 断点续传")
                                 if (progress.totalBytes > 0) append(" · ${Formatter.formatShortFileSize(context, progress.downloadedBytes)}/${Formatter.formatShortFileSize(context, progress.totalBytes)}")
                             },
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall, color = colors.summary,
                         )
                     }
                 }
@@ -328,6 +340,7 @@ private fun DownloadTab(
             ReleaseCard(
                 release = release,
                 expanded = expandedTag == release.tag,
+                colors = colors,
                 onToggle = { onExpand(release.tag) },
                 onDownload = { asset -> onDownload(asset, release.tag) },
             )
@@ -338,8 +351,11 @@ private fun DownloadTab(
 @Composable
 private fun FavoriteTab(
     vm: MainViewModel,
+    colors: CouiPageColors,
     onGotoDownload: () -> Unit,
     onTokenCheck: () -> Unit,
+    onDownloads: () -> Unit,
+    onSettings: () -> Unit,
     scope: kotlinx.coroutines.CoroutineScope,
     snackbar: SnackbarHostState,
 ) {
@@ -347,22 +363,22 @@ private fun FavoriteTab(
     val cache by vm.cacheInfo.collectAsState()
     val context = LocalContext.current
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Spacer(Modifier.height(4.dp)); Text("收藏的仓库", style = MaterialTheme.typography.titleMedium) }
+        item { Spacer(Modifier.height(4.dp)); Text("收藏的仓库", style = MaterialTheme.typography.titleMedium, color = colors.title) }
         if (favorites.isEmpty()) {
             item {
-                Card(Modifier.fillMaxWidth()) {
+                Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("还没有收藏", style = MaterialTheme.typography.bodyMedium)
-                        Text("在「下载」页查询仓库后点收藏，下次一键查更新", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("还没有收藏", style = MaterialTheme.typography.bodyMedium, color = colors.title)
+                        Text("在「下载」页查询仓库后点收藏，下次一键查更新", style = MaterialTheme.typography.bodySmall, color = colors.summary)
                     }
                 }
             }
         }
         items(favorites, key = { "${it.owner}/${it.repo}" }) { f ->
-            Card(Modifier.fillMaxWidth()) {
+            Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${f.owner}/${f.repo}", style = MaterialTheme.typography.titleSmall)
-                    Text("上次版本 ${f.lastVersion.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("${f.owner}/${f.repo}", style = MaterialTheme.typography.titleSmall, color = colors.title)
+                    Text("上次版本 ${f.lastVersion.ifBlank { "—" }}", style = MaterialTheme.typography.bodySmall, color = colors.summary)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { vm.checkFavoriteUpdate(f); onGotoDownload() }) { Text("查更新") }
                         OutlinedButton(onClick = { vm.toggleFavorite(f.owner, f.repo) }) { Text("取消收藏") }
@@ -371,19 +387,23 @@ private fun FavoriteTab(
             }
         }
         item {
-            Text("工具", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-            Card(Modifier.fillMaxWidth()) {
+            Text("工具", style = MaterialTheme.typography.titleMedium, color = colors.title, modifier = Modifier.padding(top = 8.dp))
+            Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                 Column {
-                    ToolRow("校验 Token · 查看可访问仓库", Icons.Default.Settings) { onTokenCheck() }
-                    HorizontalDivider()
-                    ToolRow("清空缓存（${cache.first} 项 · ${Formatter.formatShortFileSize(context, cache.second)}）", Icons.Default.Delete) {
+                    ToolRow("下载管理 · 打开/安装已下载文件", Icons.Default.FolderOpen, colors) { onDownloads() }
+                    HorizontalDivider(color = colors.divider)
+                    ToolRow("校验 Token · 查看可访问仓库", Icons.Default.Settings, colors) { onTokenCheck() }
+                    HorizontalDivider(color = colors.divider)
+                    ToolRow("清空缓存（${cache.first} 项 · ${Formatter.formatShortFileSize(context, cache.second)}）", Icons.Default.Delete, colors) {
                         scope.launch {
                             val r = vm.clearCache()
                             snackbar.showSnackbar("已清理 ${r.files} 个临时文件")
                         }
                     }
-                    HorizontalDivider()
-                    ToolRow("检查更新", Icons.Default.Refresh) { vm.checkSelfUpdate() }
+                    HorizontalDivider(color = colors.divider)
+                    ToolRow("检查更新", Icons.Default.Refresh, colors) { vm.checkSelfUpdate() }
+                    HorizontalDivider(color = colors.divider)
+                    ToolRow("设置 · Token/主题/通知", Icons.Default.Settings, colors) { onSettings() }
                 }
             }
         }
@@ -391,61 +411,47 @@ private fun FavoriteTab(
 }
 
 @Composable
-private fun ToolRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) {
+private fun ToolRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, colors: CouiPageColors, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).background(MaterialTheme.colorScheme.surface),
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = colors.title)
         Spacer(Modifier.size(12.dp))
-        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        IconButton(onClick = onClick) { Icon(Icons.Default.OpenInNew, contentDescription = label) }
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.title, modifier = Modifier.weight(1f))
+        IconButton(onClick = onClick) { Icon(Icons.Default.OpenInNew, contentDescription = label, tint = colors.title) }
     }
 }
 
 @Composable
 private fun HistoryTab(
     vm: MainViewModel,
+    colors: CouiPageColors,
     onGotoDownload: () -> Unit,
-    scope: kotlinx.coroutines.CoroutineScope,
-    snackbar: SnackbarHostState,
 ) {
     val history by vm.history.collectAsState()
-    var confirm by remember { mutableStateOf(false) }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("清空下载历史") },
-            text = { Text("将删除全部 ${history.size} 条历史记录，不影响已下载文件。") },
-            confirmButton = { TextButton(onClick = { vm.clearHistory(); confirm = false; scope.launch { snackbar.showSnackbar("历史已清空") } }) { Text("确认") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("取消") } },
-        )
-    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("下载历史", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                if (history.isNotEmpty()) TextButton(onClick = { confirm = true }) { Text("清空") }
-            }
+            Text("下载历史", style = MaterialTheme.typography.titleMedium, color = colors.title)
         }
         items(history, key = { "${it.owner}/${it.repo}|${it.version}|${it.name}|${it.time}" }) { h ->
-            Card(Modifier.fillMaxWidth().clickableRow {
+            Group(colors = colors, modifier = Modifier.fillMaxWidth().clickableRow {
                 vm.onInputChange("https://github.com/${h.owner}/${h.repo}")
                 onGotoDownload()
                 vm.loadReleases(force = false)
             }) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("${h.owner}/${h.repo}", style = MaterialTheme.typography.titleSmall)
+                    Text("${h.owner}/${h.repo}", style = MaterialTheme.typography.titleSmall, color = colors.title)
                     Text(
                         "${h.version} · ${h.name} · ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.time))}",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = colors.summary,
                     )
                 }
             }
         }
         if (history.isEmpty()) {
-            item { Text("还没有下载历史", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item { Text("还没有下载历史", style = MaterialTheme.typography.bodyMedium, color = colors.summary) }
         }
     }
 }
@@ -457,35 +463,36 @@ private fun Modifier.clickableRow(onClick: () -> Unit): Modifier =
 private fun ReleaseCard(
     release: Release,
     expanded: Boolean,
+    colors: CouiPageColors,
     onToggle: () -> Unit,
     onDownload: (Asset) -> Unit,
 ) {
-    Card(Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
+    Group(colors = colors, modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(release.title, style = MaterialTheme.typography.titleMedium)
+                    Text(release.title, style = MaterialTheme.typography.titleMedium, color = colors.title)
                     Text(
                         buildString {
                             append(release.tag)
                             if (release.prerelease) append(" · 预发布")
                             if (release.publishedAt.isNotBlank()) append(" · ${release.publishedAt.take(10)}")
                         },
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall, color = colors.summary,
                     )
                 }
-                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null)
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = colors.title)
             }
             if (release.notes.isNotBlank()) {
-                Text(release.notes.take(300), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4)
+                Text(release.notes.take(300), style = MaterialTheme.typography.bodySmall, color = colors.summary, maxLines = 4)
             }
             if (expanded) {
                 val ranked = AssetRanker.rank(release.assets)
                 val recommendedCount = ranked.count { it.tag == AssetTag.RECOMMENDED }
-                Text("资产（${release.assets.size}）", style = MaterialTheme.typography.labelLarge)
-                ranked.forEach { ra -> AssetRow(ra, onDownload) }
+                Text("资产（${release.assets.size}）", style = MaterialTheme.typography.labelLarge, color = colors.title)
+                ranked.forEach { ra -> AssetRow(ra, colors, onDownload) }
                 if (recommendedCount > 0) {
-                    Text("已为你高亮推荐当前设备的安装包，其它包同样可下载", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                    Text("已为你高亮推荐当前设备的安装包，其它包同样可下载", style = MaterialTheme.typography.bodySmall, color = colors.summary, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -493,30 +500,29 @@ private fun ReleaseCard(
 }
 
 @Composable
-private fun AssetRow(ra: RankedAsset, onDownload: (Asset) -> Unit) {
+private fun AssetRow(ra: RankedAsset, colors: CouiPageColors, onDownload: (Asset) -> Unit) {
     val asset = ra.asset
     val context = LocalContext.current
     val recommended = ra.tag == AssetTag.RECOMMENDED
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        shape = MaterialTheme.shapes.medium,
-        colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = if (recommended) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-        ),
-        border = if (recommended) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    Group(
+        colors = colors,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .then(if (recommended) Modifier.background(colors.accent.copy(alpha = 0.10f), RoundedCornerShape(12.dp)) else Modifier),
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         asset.name, style = MaterialTheme.typography.bodyMedium,
-                        color = if (recommended) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                        color = if (recommended) colors.accent else colors.title,
                         modifier = Modifier.weight(1f),
                     )
                     when (ra.tag) {
-                        AssetTag.RECOMMENDED -> TagBadge("推荐本机", MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary)
-                        AssetTag.UNIVERSAL -> TagBadge("通用", MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.onSecondary)
-                        AssetTag.NON_APK -> TagBadge("非安装包", MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.surface)
+                        AssetTag.RECOMMENDED -> TagBadge("推荐本机", colors.accent, colors.card)
+                        AssetTag.UNIVERSAL -> TagBadge("通用", colors.summary.copy(alpha = 0.25f), colors.title)
+                        AssetTag.NON_APK -> TagBadge("非安装包", colors.summary.copy(alpha = 0.18f), colors.summary)
                         else -> Unit
                     }
                 }
@@ -526,10 +532,10 @@ private fun AssetRow(ra: RankedAsset, onDownload: (Asset) -> Unit) {
                         if (asset.downloadCount > 0) append(" · ${asset.downloadCount} 次下载")
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (recommended) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = colors.summary,
                 )
             }
-            IconButton(onClick = { onDownload(asset) }) { Icon(Icons.Default.Download, contentDescription = "下载") }
+            IconButton(onClick = { onDownload(asset) }) { Icon(Icons.Default.Download, contentDescription = "下载", tint = colors.accent) }
         }
     }
 }
