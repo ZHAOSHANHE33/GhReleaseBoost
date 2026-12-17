@@ -122,7 +122,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     data class TokenCheckState(
         val checking: Boolean = false,
         val login: String = "",
-        val repos: List<String> = emptyList(),
+        val repos: List<RepoStore.TokenRepo> = emptyList(),
+        val scopes: String = "",
         val error: String? = null,
     )
     private val _tokenCheck = MutableStateFlow(TokenCheckState())
@@ -136,6 +137,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 checking = false,
                 login = info.login,
                 repos = info.repos,
+                scopes = info.scopes,
                 error = info.error,
             )
         }
