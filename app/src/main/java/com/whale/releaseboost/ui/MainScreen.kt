@@ -184,19 +184,17 @@ fun MainScreen(vm: MainViewModel) {
                         .getOrElse { CouiGate.disable("CouiFloatingRenderer 构造失败", it); null }
                 }
                 if (renderer != null) {
-                    try {
-                        CouiNavigationBar(
-                            items = navItems,
-                            selectedIndex = tab.ordinal,
-                            backdrop = backdrop,
-                            renderer = renderer,
-                            visible = true,
-                            onSelection = { i: Int -> tab = Tab.entries[i] },
-                        )
-                    } catch (t: Throwable) {
-                        CouiGate.disable("CouiNavigationBar 渲染失败", t)
-                        FallbackBottomBar(tab, onSelect = { tab = it })
-                    }
+                    // 注意：Compose 不允许在 try-catch 里调用 composable。
+                    // 渲染期崩溃由 GhApp 注册的 UncaughtExceptionHandler 捕获，
+                    // 下次启动自动 force_off 降级到 FallbackBottomBar。
+                    CouiNavigationBar(
+                        items = navItems,
+                        selectedIndex = tab.ordinal,
+                        backdrop = backdrop,
+                        renderer = renderer,
+                        visible = true,
+                        onSelection = { i: Int -> tab = Tab.entries[i] },
+                    )
                 } else {
                     FallbackBottomBar(tab, onSelect = { tab = it })
                 }
