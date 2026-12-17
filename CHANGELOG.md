@@ -1,0 +1,118 @@
+# 更新日志
+
+本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
+
+## [v2.0.6] — 2026-12-17
+
+交互打磨版。
+
+### 新增
+- Token 校验页可访问仓库支持**点按直达 Releases 页**、单个复制、一键复制全部
+- Token 校验页显示当前**权限范围**（`X-OAuth-Scopes`），并标注私有仓库、给出授权指引
+
+### 改进
+- 提示条移到悬浮底栏**上方**，改为主题色圆角卡片 + 状态图标，不再与底栏重叠或被遮挡
+- 工具入口图标由方形外链改为明确的「›」，整行可点，不再被误认为「分享」
+
+## [v2.0.5] — 2026-12-17
+
+### 修复
+- `themeColors()` 移出 `remember` lambda（其为 Composable），处理 `Boolean` 可空问题
+
+## [v2.0.4] — 2026-12-17
+
+### 改进
+- 底栏改为外层 Box 兄弟节点悬浮，消除凝光黑块；加 `CouiTheme` 恢复凝光
+- 顶栏图标按页面区分
+
+## [v2.0.3] — 2026-12-17
+
+### 修复
+- 修复 `MainViewModel.init` 初始化顺序导致的启动崩溃（`_cacheInfo` 空指针）
+
+## [v2.0.2] — 2026-12-17
+
+### 改进
+- 按财联社配方改用 COUI 核心库 `alpha20`，去除 `material3` 初始化层
+- 新增崩溃日志落盘（公共下载目录）
+
+## [v2.0.1] — 2026-12-17
+
+### 修复
+- 移除 `rememberCouiBackdrop` 外的 `try-catch`（Compose 限制）
+
+## [v2.0.0] — 2026-12-17
+
+大版本升级：AGP 9 / Kotlin 2.4，compileSdk/targetSdk 提到 37，最低版本提到 **Android 16（API 36）**，R8 瘦身。
+
+### 修复
+- `RepoStore` json 短名导入、`NavigationBar` 重载消歧等编译问题
+
+## [v1.5.0] — 2026-12-16
+
+### 新增
+- 私有仓库 Release 附件鉴权下载：Token 换签名直连，不走镜像
+
+## [v1.4.0] — 2026-12-15
+
+### 修复
+- 修正 3 处编译错误（`DownloadEngine` import、`RELATIVE_PATH` const、`DESCRIPTION` 字面量）
+
+## [v1.3.0] — 2026-12-15
+
+### 新增
+- 扫码填入 GitHub 链接（CameraX + ZXing，按需申请相机权限）
+
+## [v1.2.1] — 2026-12-14
+
+### 修复
+- 推荐徽章被长文件名挤掉：文件名加 `weight`，Row 撑满宽度
+
+## [v1.2.0] — 2026-12-14
+
+### 新增
+- Release 安装包智能高亮：按设备 ABI 推荐当前设备适用的包
+
+## [v1.1.0] — 2026-12-13
+
+### 修复
+- 修正 3 处编译错误（EXTRA 常量用字面量、snackbar 协程、Settings action 字面量）
+
+## [v1.0.2] — 2026-12-11
+
+### 修复
+- 恢复 icons-extended 依赖（core 缺少 4 个图标），R8 自动裁剪未引用图标
+
+## [v1.0.1] — 2026-12-10
+
+### 改进
+- 所有下载统一走 SHA-256 校验；README 补充下载入口
+
+## [v1.0.0] — 2026-12-10
+
+首个可用版本。
+
+### 新增
+- GitHub Release 链接解析，API / `releases.atom` / `expanded_assets` 三级降级
+- 多镜像并发测速、慢速换源、`.part` 断点续传、SHA-256 校验
+- 前台服务 + 通知栏实时进度
+- App 自更新（签名 Release 覆盖安装）
+- Material You 动态配色、跟随系统深浅色
+
+[未发布]: 暂无
+[v2.0.6]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.6
+[v2.0.5]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.5
+[v2.0.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.4
+[v2.0.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.3
+[v2.0.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.2
+[v2.0.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.1
+[v2.0.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.0
+[v1.5.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.5.0
+[v1.4.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.4.0
+[v1.3.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.3.0
+[v1.2.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.2.1
+[v1.2.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.2.0
+[v1.1.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.1.0
+[v1.0.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.0.2
+[v1.0.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.0.1
+[v1.0.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v1.0.0
