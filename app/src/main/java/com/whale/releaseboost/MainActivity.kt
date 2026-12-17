@@ -9,6 +9,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
@@ -16,6 +17,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.itos.coui.theme.CouiTheme
 import com.whale.releaseboost.service.DownloadService
 import com.whale.releaseboost.theme.GhReleaseBoostTheme
+import com.whale.releaseboost.theme.ThemeMode
 import com.whale.releaseboost.ui.MainScreen
 import com.whale.releaseboost.util.AppInstaller
 
@@ -35,13 +37,19 @@ class MainActivity : ComponentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            // 与财联社电报一致：最外层用 CouiTheme 提供 COUI 组件（凝光底栏）的配色/暗色上下文，
-            // 内层 GhReleaseBoostTheme 负责 Material 3 正文主题。两者职责不同，可安全叠加。
-            CouiTheme {
-                val mode by vm.themeMode.collectAsState()
-                val dynamic by vm.dynamicColor.collectAsState()
-                val finished by DownloadService.finished.collectAsState()
+            val mode by vm.themeMode.collectAsState()
+            val dynamic by vm.dynamicColor.collectAsState()
+            val finished by DownloadService.finished.collectAsState()
+            // 深浅只算一次，同时喂给 CouiTheme（凝光底栏/卡片）和 GhReleaseBoostTheme（M3 正文），
+            // 保证 App 主题模式切换时两者一起变色，真正跟随主题。
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (mode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
 
+            CouiTheme(darkTheme = dark) {
                 GhReleaseBoostTheme(mode = mode, dynamicColor = dynamic) {
                     MainScreen(vm)
                 }
