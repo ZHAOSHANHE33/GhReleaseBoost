@@ -21,6 +21,8 @@ data class Asset(
     /** 形如 sha256:xxxx，可能为空。 */
     val digest: String = "",
     val downloadCount: Long = 0,
+    /** GitHub API 的 asset id；私有仓库靠它换带鉴权的签名直链，网页端点拿不到则为 0。 */
+    val id: Long = 0,
 ) {
     val sizeText: String
         get() = if (size <= 0) "" else String.format("%.1f MB", size / 1024.0 / 1024.0)
@@ -68,6 +70,7 @@ data class AssetDto(
     val downloadUrl: String = "",
     val digest: String = "",
     val downloadCount: Long = 0,
+    val id: Long = 0,
 )
 
 fun ReleaseDto.toRelease() = Release(
@@ -79,13 +82,13 @@ fun ReleaseDto.toRelease() = Release(
     publishedAt = publishedAt,
     prerelease = prerelease,
     assets = assets.map {
-        Asset(it.name, it.size, it.downloadUrl, it.digest, it.downloadCount)
+        Asset(it.name, it.size, it.downloadUrl, it.digest, it.downloadCount, it.id)
     },
 )
 
 fun Release.toDto() = ReleaseDto(
     tag, title, notes, pageUrl, publishedAt, prerelease,
-    assets.map { AssetDto(it.name, it.size, it.downloadUrl, it.digest, it.downloadCount) },
+    assets.map { AssetDto(it.name, it.size, it.downloadUrl, it.digest, it.downloadCount, it.id) },
 )
 
 fun parseRepoInput(input: String): Pair<String, String>? {

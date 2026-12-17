@@ -102,6 +102,7 @@ class ReleaseRepository(private val context: Context) {
                 downloadUrl = ao["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 digest = ao["digest"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 downloadCount = ao["download_count"]?.jsonPrimitive?.longOrNull ?: 0,
+                id = ao["id"]?.jsonPrimitive?.longOrNull ?: 0,
             )
         }
         return Release(

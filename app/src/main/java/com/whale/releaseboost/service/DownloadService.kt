@@ -63,8 +63,13 @@ class DownloadService : Service() {
         val size = intent?.getLongExtra(EXTRA_SIZE, 0) ?: 0
         val sha = intent?.getStringExtra(EXTRA_SHA).orEmpty()
         val isUpdate = intent?.getBooleanExtra(EXTRA_IS_UPDATE, false) ?: false
+        // 私有仓库鉴权参数：只有 token + assetId 齐全时才走鉴权直连通道。
+        val token = intent?.getStringExtra(EXTRA_TOKEN).orEmpty()
+        val authOwner = intent?.getStringExtra(EXTRA_OWNER).orEmpty()
+        val authRepo = intent?.getStringExtra(EXTRA_REPO).orEmpty()
+        val assetId = intent?.getLongExtra(EXTRA_ASSET_ID, 0L) ?: 0L
 
-        if (url.isBlank() || path.isBlank()) {
+        if (path.isBlank() || (url.isBlank() && !(token.isNotBlank() && assetId > 0))) {
             stopSelf()
             return START_NOT_STICKY
         }
@@ -75,11 +80,21 @@ class DownloadService : Service() {
 
         scope.launch {
             val engine = DownloadEngine(applicationContext)
-            val result = engine.download(url, File(path), size, sha) { p ->
-                _progress.value = p
-                nm.notify(NOTIFICATION_ID, buildNotification(
-                    name, p.percent, p.bytesPerSecond, p.source, true,
-                ))
+            val privateMode = token.isNotBlank() && assetId > 0
+            val result = if (privateMode) {
+                engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { p ->
+                    _progress.value = p
+                    nm.notify(NOTIFICATION_ID, buildNotification(
+                        name, p.percent, p.bytesPerSecond, p.source, true,
+                    ))
+                }
+            } else {
+                engine.download(url, File(path), size, sha) { p ->
+                    _progress.value = p
+                    nm.notify(NOTIFICATION_ID, buildNotification(
+                        name, p.percent, p.bytesPerSecond, p.source, true,
+                    ))
+                }
             }
             when (result) {
                 is Outcome.Success -> {
@@ -191,6 +206,10 @@ class DownloadService : Service() {
         private const val EXTRA_SIZE = "size"
         private const val EXTRA_SHA = "sha"
         private const val EXTRA_IS_UPDATE = "is_update"
+        private const val EXTRA_TOKEN = "auth_token"
+        private const val EXTRA_OWNER = "auth_owner"
+        private const val EXTRA_REPO = "auth_repo"
+        private const val EXTRA_ASSET_ID = "asset_id"
 
         private val _progress = MutableStateFlow(DownloadProgress(0, 0, "", 0, 0))
         val progress: StateFlow<DownloadProgress> = _progress
@@ -207,6 +226,7 @@ class DownloadService : Service() {
         fun start(
             context: Context, url: String, destination: File, name: String,
             size: Long = 0, sha256: String = "", isUpdate: Boolean = false,
+            token: String = "", owner: String = "", repoName: String = "", assetId: Long = 0,
         ) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 putExtra(EXTRA_URL, url)
@@ -215,6 +235,10 @@ class DownloadService : Service() {
                 putExtra(EXTRA_SIZE, size)
                 putExtra(EXTRA_SHA, sha256)
                 putExtra(EXTRA_IS_UPDATE, isUpdate)
+                putExtra(EXTRA_TOKEN, token)
+                putExtra(EXTRA_OWNER, owner)
+                putExtra(EXTRA_REPO, repoName)
+                putExtra(EXTRA_ASSET_ID, assetId)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

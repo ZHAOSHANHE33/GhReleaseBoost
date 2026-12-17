@@ -122,8 +122,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // 所有下载都尽量拿摘要（API digest 或同名 .sha256），拿不到才退化为只校验长度。
             val sha = DownloadEngine(app).digestFor(asset, siblings)
-            DownloadService.start(app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate)
-            _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，通知栏可看进度")
+            // 私有仓库：用户主动下载、填了 Token、且资产带 id 时走鉴权直连。
+            // 自更新（isUpdate）查的是本 App 的公开仓库，绝不走 Token 通道。
+            val currentToken = repo.token
+            val privateMode = !isUpdate && currentToken.isNotBlank() && asset.id > 0 &&
+                owner.isNotBlank() && repoName.isNotBlank()
+            if (privateMode) {
+                DownloadService.start(
+                    app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate,
+                    token = currentToken, owner = owner, repoName = repoName, assetId = asset.id,
+                )
+                _ui.value = _ui.value.copy(toast = "已开始鉴权下载 ${asset.name}（私有附件走直连，不加速）")
+            } else {
+                DownloadService.start(app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate)
+                _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，通知栏可看进度")
+            }
         }
     }
 

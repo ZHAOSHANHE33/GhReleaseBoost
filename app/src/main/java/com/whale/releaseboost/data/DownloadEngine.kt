@@ -83,6 +83,108 @@ class DownloadEngine(private val context: Context) {
         Outcome.Error(lastError)
     }
 
+    /**
+     * 鉴权直连下载：用于私有仓库附件。
+     * 用 Token 调 GitHub API 的 asset 端点换一个短期签名直链（Accept: application/octet-stream），
+     * 只走这一个官方源，绝不把 Token 拼进镜像 URL。
+     * 签名直链每次请求都会重新生成、且带时效，故不复用 .part 续传，从头下载到临时文件。
+     * OkHttp 跟随 302 到 CDN（跨 host）时会自动剥离 Authorization，凭据不会外泄。
+     */
+    suspend fun downloadPrivate(
+        owner: String,
+        repoName: String,
+        assetId: Long,
+        token: String,
+        destination: File,
+        expectedSize: Long = 0,
+        sha256Hex: String = "",
+        onProgress: (DownloadProgress) -> Unit,
+    ): Outcome<File> = withContext(Dispatchers.IO) {
+        destination.parentFile?.mkdirs()
+        val part = File(destination.absolutePath + ".part")
+
+        if (isComplete(destination, expectedSize, sha256Hex)) {
+            onProgress(DownloadProgress(100, 0, "本地已有文件", destination.length(), destination.length()))
+            return@withContext Outcome.Success(destination)
+        }
+        if (part.exists()) part.delete()
+
+        if (owner.isBlank() || repoName.isBlank() || assetId <= 0 || token.isBlank()) {
+            return@withContext Outcome.Error("鉴权信息不完整，无法下载私有附件")
+        }
+
+        val apiUrl = "https://api.github.com/repos/$owner/$repoName/releases/assets/$assetId"
+        val request = Request.Builder()
+            .url(apiUrl)
+            .header("Accept", "application/octet-stream")
+            .header("Authorization", "Bearer $token")
+            .header("User-Agent", "GhReleaseBoost")
+            .build()
+        val source = "GitHub 鉴权直连"
+        try {
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    val hint = if (resp.code == 401 || resp.code == 403 || resp.code == 404)
+                        "，请检查 Token 是否授权该私有仓库、且具备 Contents 读取权限" else ""
+                    return@withContext Outcome.Error("鉴权下载失败 HTTP ${resp.code}$hint")
+                }
+                val total = if (expectedSize > 0) expectedSize
+                            else resp.body?.contentLength()?.takeIf { it > 0 } ?: -1L
+                var written = 0L
+                var windowAt = System.currentTimeMillis()
+                var windowBytes = 0L
+                var lastPercent = -1
+                var lastSpeed = 0L
+                val raf = RandomAccessFile(part, "rw")
+                try {
+                    raf.setLength(0)
+                    resp.body?.byteStream()?.use { input ->
+                        val buf = ByteArray(64 * 1024)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            raf.write(buf, 0, n)
+                            written += n
+                            windowBytes += n
+                            val percent = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 100) else 0
+                            val now = System.currentTimeMillis()
+                            if (percent != lastPercent) {
+                                lastPercent = percent
+                                onProgress(DownloadProgress(percent, lastSpeed, source, written, total))
+                            }
+                            if (now - windowAt >= SPEED_WINDOW_MS) {
+                                val speed = windowBytes * 1000 / (now - windowAt).coerceAtLeast(1)
+                                lastSpeed = speed
+                                onProgress(DownloadProgress(percent, speed, source, written, total))
+                                windowAt = now
+                                windowBytes = 0L
+                            }
+                        }
+                    }
+                } finally {
+                    raf.close()
+                }
+                if (expectedSize > 0 && written != expectedSize) {
+                    part.delete()
+                    return@withContext Outcome.Error("下载不完整（$written / $expectedSize 字节）")
+                }
+                if (sha256Hex.isNotBlank() && !sha256Matches(part, sha256Hex)) {
+                    part.delete()
+                    return@withContext Outcome.Error("SHA-256 校验失败，文件可能被篡改")
+                }
+                finishPart(part, destination)
+                onProgress(DownloadProgress(100, 0, source, destination.length(), destination.length()))
+                Outcome.Success(destination)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            Outcome.Error("网络中断：${e.message ?: "IO 异常"}")
+        } catch (e: Exception) {
+            Outcome.Error("鉴权下载失败：${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
     private fun buildSources(url: String): List<Source> {
         // 若传入的已经是镜像前缀链接，先还原成官方直连再展开，避免套娃。
         val official = mirrors.firstOrNull { (_, prefix) -> url.startsWith(prefix) }

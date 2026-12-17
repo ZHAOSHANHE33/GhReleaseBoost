@@ -493,9 +493,15 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
                     value = token,
                     onValueChange = { token = it },
                     label = { Text("GitHub Token（可选）") },
-                    placeholder = { Text("提高 API 额度，仅保存在本机") },
+                    placeholder = { Text("提高 API 额度 / 下载私有仓库") },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+                )
+                Text(
+                    "仅保存在本机。私有仓库请用细粒度 Token（Contents 只读、指定仓库）；" +
+                        "私有附件走鉴权直连，不经过镜像加速，凭据不会外泄。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
                 Text("外观", style = MaterialTheme.typography.labelLarge)
