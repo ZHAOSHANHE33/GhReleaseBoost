@@ -152,42 +152,59 @@ fun MainScreen(vm: MainViewModel) {
         CouiNavigationItem("历史", Icons.Default.History, Icons.Default.History),
     )
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Release 加速下载") },
-                actions = {
-                    IconButton(onClick = { vm.refreshDownloads(); showDownloads = true }) {
-                        Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
-                    }
-                    IconButton(onClick = { vm.checkSelfUpdate() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "检查更新")
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置")
-                    }
-                },
-            )
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            // 与财联社电报完全一致的 COUI 悬浮底栏写法：
-            // items + selectedIndex(Int) + backdrop + onSelection，无 renderer/visible。
-            CouiNavigationBar(
-                items = navItems,
-                selectedIndex = tab.ordinal,
-                backdrop = backdrop,
-                onSelection = { i: Int -> tab = Tab.entries[i] },
-            )
-        },
-    ) { padding ->
-        Box(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .couiBackdrop(backdrop)
-                .background(MaterialTheme.colorScheme.background)
-        ) {
+    // 与财联社 RootScreen 一致的结构：最外层 Box 放两个兄弟节点——
+    // 采样源（Scaffold 的 content Box，挂 couiBackdrop + 底色）和悬浮底栏。
+    // 底栏必须作为兄弟节点浮在源之上；放 Scaffold 的 bottomBar 槽会加默认容器背景、
+    // 且破坏采样关系，采到空图层就出现黑块且凝光失效。
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text(when (tab) {
+                        Tab.DOWNLOAD -> "Release 加速下载"
+                        Tab.FAVORITE -> "我的收藏"
+                        Tab.HISTORY -> "下载历史"
+                    }) },
+                    actions = {
+                        when (tab) {
+                            Tab.DOWNLOAD -> {
+                                IconButton(onClick = { vm.refreshDownloads(); showDownloads = true }) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
+                                }
+                                IconButton(onClick = { vm.checkSelfUpdate() }) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "检查更新")
+                                }
+                                IconButton(onClick = { showSettings = true }) {
+                                    Icon(Icons.Default.Settings, contentDescription = "设置")
+                                }
+                            }
+                            Tab.FAVORITE -> {
+                                IconButton(onClick = { showSettings = true }) {
+                                    Icon(Icons.Default.Settings, contentDescription = "设置")
+                                }
+                            }
+                            Tab.HISTORY -> {
+                                IconButton(onClick = { vm.refreshDownloads(); showDownloads = true }) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = "下载管理")
+                                }
+                                IconButton(onClick = { showSettings = true }) {
+                                    Icon(Icons.Default.Settings, contentDescription = "设置")
+                                }
+                            }
+                        }
+                    },
+                )
+            },
+            snackbarHost = { SnackbarHost(snackbar) },
+        ) { padding ->
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .couiBackdrop(backdrop)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(bottom = 88.dp)
+            ) {
             when (tab) {
                 Tab.DOWNLOAD -> DownloadTab(
                     vm = vm, ui = ui, expandedTag = expandedTag,
@@ -209,7 +226,19 @@ fun MainScreen(vm: MainViewModel) {
                 Tab.FAVORITE -> FavoriteTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, onTokenCheck = { showTokenCheck = true }, scope, snackbar)
                 Tab.HISTORY -> HistoryTab(vm, onGotoDownload = { tab = Tab.DOWNLOAD }, scope, snackbar)
             }
+            }
         }
+
+        // 消费者：悬浮底栏，与采样源 Box 互为兄弟节点（不是 Scaffold 的 bottomBar）。
+        CouiNavigationBar(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 12.dp),
+            items = navItems,
+            selectedIndex = tab.ordinal,
+            backdrop = backdrop,
+            onSelection = { i: Int -> tab = Tab.entries[i] },
+        )
     }
 }
 
