@@ -84,7 +84,16 @@ class RepoStore(private val context: Context) {
     fun clearHistory() { prefs.edit().remove("history").apply() }
 
     // ---------- Token 校验 ----------
-    data class TokenInfo(val login: String, val repos: List<String>, val error: String?)
+    /** 可访问仓库：fullName 为 owner/repo，private 标记是否私有。 */
+    data class TokenRepo(val fullName: String, val private: Boolean)
+
+    data class TokenInfo(
+        val login: String,
+        val repos: List<TokenRepo>,
+        /** Classic Token 的 scope 列表（来自 X-OAuth-Scopes）；细粒度 Token 为空。 */
+        val scopes: String,
+        val error: String?,
+    )
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -93,7 +102,7 @@ class RepoStore(private val context: Context) {
 
     /** 直连 api.github.com 校验 token，列出可访问仓库（含私有）。凭据绝不走镜像。 */
     suspend fun verifyToken(token: String): TokenInfo = withContext(Dispatchers.IO) {
-        if (token.isBlank()) return@withContext TokenInfo("", emptyList(), "请先填写 Token")
+        if (token.isBlank()) return@withContext TokenInfo("", emptyList(), "", "请先填写 Token")
         fun auth(code: String) = Request.Builder()
             .url("https://api.github.com/$code")
             .header("Authorization", "Bearer $token")
@@ -104,32 +113,34 @@ class RepoStore(private val context: Context) {
             val userReq = auth("user")
             http.newCall(userReq).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    return@withContext TokenInfo("", emptyList(), "Token 无效或过期（HTTP ${resp.code}）")
+                    return@withContext TokenInfo("", emptyList(), "", "Token 无效或过期（HTTP ${resp.code}）")
                 }
+                // 只在直连 api.github.com 读取 scope；凭据绝不经过镜像。
+                val scopes = resp.header("X-OAuth-Scopes").orEmpty()
                 val body = resp.body?.string().orEmpty()
                 val obj = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                 val login = obj?.get("login")?.jsonPrimitive?.content.orEmpty()
-                val repos = mutableListOf<String>()
+                val repos = mutableListOf<TokenRepo>()
                 var page = 1
-                while (page <= 5) {
+                while (page <= 10) {
                     val repoReq = auth("user/repos?per_page=100&page=$page&sort=updated")
                     http.newCall(repoReq).execute().use { r ->
-                        if (!r.isSuccessful) return@withContext TokenInfo(login, repos, "读取仓库列表失败（HTTP ${r.code}）")
+                        if (!r.isSuccessful) return@withContext TokenInfo(login, repos, scopes, "读取仓库列表失败（HTTP ${r.code}）")
                         val arr = json.parseToJsonElement(r.body?.string().orEmpty()).jsonArray
-                        if (arr.isEmpty()) return@withContext TokenInfo(login, repos, null)
+                        if (arr.isEmpty()) return@withContext TokenInfo(login, repos, scopes, null)
                         arr.forEach { el ->
                             val full = el.jsonObject["full_name"]?.jsonPrimitive?.content.orEmpty()
-                            val priv = el.jsonObject["private"]?.jsonPrimitive?.content
-                            if (full.isNotBlank()) repos.add(full + if (priv == "true") " (私有)" else "")
+                            val priv = el.jsonObject["private"]?.jsonPrimitive?.content == "true"
+                            if (full.isNotBlank()) repos.add(TokenRepo(full, priv))
                         }
-                        if (arr.size < 100) return@withContext TokenInfo(login, repos, null)
+                        if (arr.size < 100) return@withContext TokenInfo(login, repos, scopes, null)
                     }
                     page++
                 }
-                TokenInfo(login, repos, null)
+                TokenInfo(login, repos, scopes, null)
             }
         } catch (e: Exception) {
-            TokenInfo("", emptyList(), "校验失败：${e.message ?: "网络错误"}")
+            TokenInfo("", emptyList(), "", "校验失败：${e.message ?: "网络错误"}")
         }
     }
 }
