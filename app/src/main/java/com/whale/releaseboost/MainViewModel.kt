@@ -133,6 +133,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _tokenCheck.value = TokenCheckState(checking = true)
         viewModelScope.launch {
             val info = store.verifyToken(repo.token)
+            if (info.error == null) store.savePrivateRepos(info.repos)
             _tokenCheck.value = TokenCheckState(
                 checking = false,
                 login = info.login,
@@ -169,7 +170,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     var token: String
         get() = repo.token
-        set(value) { repo.token = value }
+        set(value) {
+            // Token 变了，旧的私有仓库白名单即失效，清空避免误判。
+            if (value.trim() != repo.token) store.clearPrivateRepos()
+            repo.token = value
+        }
+
+    /**
+     * 保存 Token 并静默校验一次，自动建立私有仓库白名单。
+     * 用户不必手动点「校验 Token」，填完即可正确下载私有包。
+     */
+    fun saveTokenAndVerify(value: String) {
+        val changed = value.trim() != repo.token
+        if (changed) store.clearPrivateRepos()
+        repo.token = value
+        if (value.isNotBlank()) {
+            viewModelScope.launch {
+                val info = store.verifyToken(value)
+                if (info.error == null) store.savePrivateRepos(info.repos)
+            }
+        }
+    }
 
     fun onInputChange(s: String) { _ui.value = _ui.value.copy(input = s) }
 
@@ -221,21 +242,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             // 所有下载都尽量拿摘要（API digest 或同名 .sha256），拿不到才退化为只校验长度。
             val sha = DownloadEngine(app).digestFor(asset, siblings)
-            // 填了 Token 时把鉴权参数带上，仅作为「加速失败后的回退」备用；
-            // 下载服务始终先用公开 URL 走镜像加速，公开包照常加速，私有包失败才用 Token 直连。
-            // 自更新（isUpdate）查的是本 App 的公开仓库，绝不携带 Token。
+            // 只有命中「私有仓库白名单」才走 Token 鉴权直连；其余（含公开仓库）一律多源加速。
+            // 白名单来自 Token 校验时 /user/repos 返回的 private 标记，因此填了 Token 也不会
+            // 影响公开包的加速。自更新（isUpdate）查的是本 App 的公开仓库，绝不携带 Token。
             val currentToken = repo.token
-            val privateMode = !isUpdate && currentToken.isNotBlank() && asset.id > 0 &&
-                owner.isNotBlank() && repoName.isNotBlank()
-            if (privateMode) {
+            val isPrivate = !isUpdate && currentToken.isNotBlank() && asset.id > 0 &&
+                store.isPrivateRepo(owner, repoName)
+            if (isPrivate) {
                 DownloadService.start(
                     app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate,
                     token = currentToken, owner = owner, repoName = repoName, assetId = asset.id,
                 )
-                _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，公开包走加速、失败自动用 Token 直连")
+                _ui.value = _ui.value.copy(toast = "私有仓库 ${asset.name}，用 Token 鉴权直连")
             } else {
                 DownloadService.start(app, asset.downloadUrl, dest, asset.name, asset.size, sha, isUpdate)
-                _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，通知栏可看进度")
+                _ui.value = _ui.value.copy(toast = "已开始下载 ${asset.name}，多源加速中")
             }
         }
     }
@@ -267,5 +288,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         name.replace(Regex("[/\\\\:*?\"<>|]"), "_").ifBlank { "download" }
 
     // 放在最后：确保所有 StateFlow 属性都已初始化后再启动协程。
-    init { refreshCacheInfo() }
+    init {
+        refreshCacheInfo()
+        // 老用户升级 / App 重启后，若存有 Token 则静默重建私有仓库白名单。
+        if (repo.token.isNotBlank()) {
+            viewModelScope.launch {
+                val info = store.verifyToken(repo.token)
+                if (info.error == null) store.savePrivateRepos(info.repos)
+            }
+        }
+    }
 }
