@@ -73,10 +73,12 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
+import com.whale.releaseboost.CouiGate
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
@@ -173,17 +175,28 @@ fun MainScreen(vm: MainViewModel) {
         },
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && backdrop != null) {
-                val renderer = remember { runCatching { com.itos.coui.effect.CouiFloatingRenderer() }.getOrNull() }
+            val canUseCoui = CouiGate.enabled &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                backdrop != null
+            if (canUseCoui && backdrop != null) {
+                val renderer = remember {
+                    runCatching { com.itos.coui.effect.CouiFloatingRenderer() }
+                        .getOrElse { CouiGate.disable("CouiFloatingRenderer 构造失败", it); null }
+                }
                 if (renderer != null) {
-                    CouiNavigationBar(
-                        items = navItems,
-                        selectedIndex = tab.ordinal,
-                        backdrop = backdrop,
-                        renderer = renderer,
-                        visible = true,
-                        onSelection = { i: Int -> tab = Tab.entries[i] },
-                    )
+                    try {
+                        CouiNavigationBar(
+                            items = navItems,
+                            selectedIndex = tab.ordinal,
+                            backdrop = backdrop,
+                            renderer = renderer,
+                            visible = true,
+                            onSelection = { i: Int -> tab = Tab.entries[i] },
+                        )
+                    } catch (t: Throwable) {
+                        CouiGate.disable("CouiNavigationBar 渲染失败", t)
+                        FallbackBottomBar(tab, onSelect = { tab = it })
+                    }
                 } else {
                     FallbackBottomBar(tab, onSelect = { tab = it })
                 }
@@ -196,7 +209,10 @@ fun MainScreen(vm: MainViewModel) {
             Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .then(if (backdrop != null) Modifier.couiBackdrop(backdrop) else Modifier)
+                .then(if (CouiGate.enabled && backdrop != null) {
+                    runCatching { Modifier.couiBackdrop(backdrop) }
+                        .getOrElse { CouiGate.disable("couiBackdrop 应用失败", it); Modifier }
+                } else Modifier)
                 .background(MaterialTheme.colorScheme.background)
         ) {
             when (tab) {
@@ -225,8 +241,15 @@ fun MainScreen(vm: MainViewModel) {
 }
 
 @Composable
-private fun rememberCouiBackdropSafe(): com.itos.coui.backdrop.CouiBackdrop? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) rememberCouiBackdrop() else null
+private fun rememberCouiBackdropSafe(): CouiBackdrop? {
+    if (!CouiGate.enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
+    return try {
+        rememberCouiBackdrop()
+    } catch (t: Throwable) {
+        CouiGate.disable("rememberCouiBackdrop 失败", t)
+        null
+    }
+}
 
 @Composable
 private fun FallbackBottomBar(current: Tab, onSelect: (Tab) -> Unit) {
