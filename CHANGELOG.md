@@ -2,6 +2,18 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.1.1] — 2026-12-18
+
+通知图标回退版。
+
+### 变更
+- 下载通知**回退到最初的 Live Update 胶囊方案**：恢复 `ProgressStyle` + `requestPromotedOngoing`，状态栏胶囊与实时进度回归
+- 通知图标改回单色**下载箭头**（`ic_stat_download`），移除上一版的彩色 `largeIcon` 与 logo 剪影
+
+### 说明
+- ColorOS 的 Live Update 胶囊只渲染单色 smallIcon、忽略彩色大图，「彩色 logo」与「胶囊进度」无法兼得；经权衡保留体验更完整的胶囊方案
+- v2.1.0 引入的收藏折叠、Release 动态更新日志均保留
+
 ## [v2.1.0] — 2026-12-17
 
 通知图标与收藏交互打磨版。
@@ -140,6 +152,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.1.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.1
 [v2.1.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.0
 [v2.0.9]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.9
 [v2.0.8]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.8
