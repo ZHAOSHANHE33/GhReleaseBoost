@@ -14,13 +14,17 @@ val updateRepo: String = (project.findProperty("updateRepo") as? String)
 
 android {
     namespace = "com.whale.releaseboost"
-    compileSdk = 36
+    // AGP 9 语法：Compose 1.13 / COUI-Kit 要求 compileSdk ≥ 37.1（minorApiLevel 1）。
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "com.whale.releaseboost"
         // 只支持 Android 16+：Live Update / ProgressStyle 是 API 36 原生能力，不背旧版本兼容包。
+        // COUI 凝光视效全部需要 API 33/34+，minSdk 36 天然全开。
         minSdk = 36
-        targetSdk = 36
+        targetSdk = 37
         // CI 用 -PversionName / -PversionCode 注入；本地保留默认值。
         versionCode = (project.findProperty("versionCode") as? String)?.toIntOrNull() ?: 1
         versionName = (project.findProperty("versionName") as? String) ?: "1.0.0"
@@ -71,25 +75,31 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    // Compose 1.13 基线（COUI-Kit 要求），BOM 对齐 2026.12.00。
+    val composeBom = platform("androidx.compose:compose-bom:2026.12.00")
     implementation(composeBom)
     androidTestImplementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.navigation:navigation-compose:2.8.5")
+    implementation("androidx.navigation:navigation-compose:2.9.1")
+
+    // COUI-Kit：ColorOS 17 凝光视效（模糊材质/轮廓光/跟手光/悬浮底栏）。
+    // coui-material3 会传递同版本的 coui 核心与 material3，实现主题跟随。
+    val couiVersion = "17.0.1"
+    implementation("io.github.itoseo:coui-material3:$couiVersion")
 
     // 网络：OkHttp + kotlinx.serialization，独立客户端，不复用任何其它应用的拦截器。
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
     // 扫码填链接：CameraX 取帧 + ZXing 解码，比 ML Kit 轻量得多，无需 Google Play 服务。
     val cameraxVersion = "1.3.4"
