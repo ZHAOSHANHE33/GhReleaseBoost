@@ -2,6 +2,13 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.0.9] — 2026-12-17
+
+状态栏可读性修复版。
+
+### 修复
+- **状态栏时间/电量不可读**：App 内切换浅色/深色主题时，同步更新系统状态栏与手势条图标的明暗（`WindowInsetsControllerCompat`）。此前只改了 App 内部主题、没通知系统，导致浅色背景上渲染白色图标几乎看不见；与「跟随壁纸取色」开关无关
+
 ## [v2.0.8] — 2026-12-17
 
 下载通道判断重构版。
@@ -124,6 +131,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.0.9]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.9
 [v2.0.8]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.8
 [v2.0.7]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.7
 [v2.0.6]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.6
