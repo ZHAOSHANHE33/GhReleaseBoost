@@ -241,12 +241,9 @@ fun MainScreen(vm: MainViewModel) {
 @Composable
 private fun rememberCouiBackdropSafe(): CouiBackdrop? {
     if (!CouiGate.enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return null
-    return try {
-        rememberCouiBackdrop()
-    } catch (t: Throwable) {
-        CouiGate.disable("rememberCouiBackdrop 失败", t)
-        null
-    }
+    // rememberCouiBackdrop 是 composable，不能用 try-catch 包。
+    // 其构造失败由 GhApp 的 UncaughtExceptionHandler 记录并在下次启动降级。
+    return rememberCouiBackdrop()
 }
 
 @Composable
