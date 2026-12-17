@@ -8,11 +8,8 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.itos.coui.theme.LocalCouiDarkTheme
-import com.whale.releaseboost.CouiGate
 
 /** 主题模式：跟随系统 / 浅色 / 深色。动态取色在 Android 12+ 生效。 */
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
@@ -38,6 +35,11 @@ private val DarkColors = darkColorScheme(
     tertiary = Color(0xFFC4A9F0),
 )
 
+/**
+ * App 主题。只用 Material 3 主题包裹正文（MainScreen 的 Scaffold/Card/Button 都依赖它）。
+ * COUI 悬浮底栏与背景材质走库自身原生预设，不依赖 Coui.initialize/LocalCouiDarkTheme，
+ * 与财联社电报的集成方式保持一致，避免 ColorOS 17 上的启动闪退。
+ */
 @Composable
 fun GhReleaseBoostTheme(
     mode: ThemeMode = ThemeMode.SYSTEM,
@@ -55,20 +57,5 @@ fun GhReleaseBoostTheme(
     } else {
         if (dark) DarkColors else LightColors
     }
-    MaterialTheme(colorScheme = colors) {
-        // COUI 凝光组件跟随 App 深浅模式；COUI 被禁用时直接渲染内容，
-        // 避免 COUI 静态初始化失败导致整个主题（进而整个 App）崩溃。
-        // 只把「取 LocalCouiDarkTheme 这个对象」这一步包起来，content() 放在外面，
-        // 避免把业务 compose 内容一起吞掉导致重复执行。
-        val provided = if (CouiGate.enabled) {
-            runCatching { LocalCouiDarkTheme provides dark }
-                .getOrElse { CouiGate.disable("LocalCouiDarkTheme 不可用", it); null }
-        } else null
-
-        if (provided != null) {
-            CompositionLocalProvider(provided) { content() }
-        } else {
-            content()
-        }
-    }
+    MaterialTheme(colorScheme = colors, content = content)
 }
