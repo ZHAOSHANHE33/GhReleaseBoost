@@ -2,6 +2,19 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.1.2] — 2026-12-19
+
+多任务下载与交互完善版。
+
+### 新增
+- **多任务并发下载**：同时下载多个文件互不干扰。每个任务独立 Job、独立通知、独立进度卡片，任一任务完成或失败不再影响其它任务（修复此前「同时下两个会打架、一个完成把另一个一起取消」的问题）
+- **下载中取消按钮**：每个下载进度卡片右侧新增小 `×`，点击后二次确认才取消；取消会删除未完成的 `.part` 临时文件并在通知栏告知
+- **下载历史单条删除**：每条历史右侧新增删除按钮，可逐条清除，不再只能全部清空
+
+### 改进
+- 下载引擎三处读取循环加入协程取消检测，取消操作可及时中断网络读写
+- 下载进度区改为多卡片列表，顶部显示文件名与百分比，支持同时观察多个任务
+
 ## [v2.1.1] — 2026-12-18
 
 通知图标回退版。
@@ -152,6 +165,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.1.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.2
 [v2.1.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.1
 [v2.1.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.0
 [v2.0.9]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.0.9
