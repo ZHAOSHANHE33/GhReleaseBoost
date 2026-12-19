@@ -116,6 +116,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun refreshHistory() { _history.value = store.history() }
 
+    fun removeHistory(entry: HistoryEntry) { store.removeHistory(entry); refreshHistory() }
+
     fun clearHistory() { store.clearHistory(); refreshHistory() }
 
     // ---------- Token 校验 ----------
