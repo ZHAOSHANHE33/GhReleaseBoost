@@ -17,8 +17,10 @@ import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.DownloadProgress
 import com.whale.releaseboost.data.Outcome
 import com.whale.releaseboost.data.PublicDownloads
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,8 +31,16 @@ import java.io.File
 /** 一次下载完成的结果：文件 Uri（公共 MediaStore 或回退的 FileProvider）+ 名称 + 是否更新包。 */
 data class FinishedDownload(val uriString: String, val name: String, val isUpdate: Boolean)
 
+/** 一个正在进行的下载任务快照，供界面展示多个并发进度卡片。 */
+data class DownloadTaskInfo(
+    val id: Int,
+    val name: String,
+    val progress: DownloadProgress,
+)
+
 /**
- * 前台服务 + 通知栏实时进度。
+ * 前台服务 + 通知栏实时进度。支持多个下载任务并发：每个任务独立 Job、独立通知 ID、
+ * 独立进度快照，互不干扰；任一任务结束不会取消其它任务。
  * - Android 15+：Notification.ProgressStyle 胶囊进度条
  * - Android 16+：requestPromotedOngoing 提升为系统 Live Update
  * - 低版本：传统 setProgress 进度条
@@ -38,8 +48,12 @@ data class FinishedDownload(val uriString: String, val name: String, val isUpdat
  */
 class DownloadService : Service() {
 
+    // SupervisorJob：单个任务失败/取消不牵连其它任务。
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val nm by lazy { getSystemService(NotificationManager::class.java) }
+    private val jobs = mutableMapOf<Int, Job>()
+    private val parts = mutableMapOf<Int, File>()
+    private var nextId = 1
 
     override fun onCreate() {
         super.onCreate()
@@ -49,6 +63,10 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         instance = null
+        jobs.values.forEach { it.cancel() }
+        jobs.clear()
+        parts.clear()
+        _tasks.value = emptyList()
         _active.value = false
         scope.cancel()
         super.onDestroy()
@@ -70,59 +88,89 @@ class DownloadService : Service() {
         val assetId = intent?.getLongExtra(EXTRA_ASSET_ID, 0L) ?: 0L
 
         if (path.isBlank() || (url.isBlank() && !(token.isNotBlank() && assetId > 0))) {
-            stopSelf()
+            if (jobs.isEmpty()) stopSelf()
             return START_NOT_STICKY
         }
 
+        val taskId = nextId++
+        val notifId = NOTIFICATION_ID_BASE + taskId
+        val partFile = File(path + ".part")
+        parts[taskId] = partFile
         _active.value = true
-        startForeground(NOTIFICATION_ID, buildNotification(name, 0, 0, "准备中", true))
-        _progress.value = DownloadProgress(0, 0, "准备中", 0, size)
+        setTask(taskId, DownloadTaskInfo(taskId, name, DownloadProgress(0, 0, "准备中", 0, size)))
+        startForeground(notifId, buildNotification(name, 0, 0, "准备中", true))
 
-        scope.launch {
-            val engine = DownloadEngine(applicationContext)
-            // 是否走鉴权由 ViewModel 的「私有仓库白名单」决定，Service 只按传入参数执行：
-            // - 白名单命中（私有包）→ 传了 token，直接鉴权直连，不浪费镜像测速的超时时间；
-            // - 其余（公开包/自更新）→ 不传 token，走多源加速。凭据绝不拼进镜像 URL。
-            val privateMode = token.isNotBlank() && assetId > 0 &&
-                authOwner.isNotBlank() && authRepo.isNotBlank()
-            fun report(p: DownloadProgress) {
-                _progress.value = p
-                nm.notify(NOTIFICATION_ID, buildNotification(
-                    name, p.percent, p.bytesPerSecond, p.source, true,
-                ))
-            }
-            val result = if (privateMode) {
-                engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
-            } else {
-                engine.download(url, File(path), size, sha) { report(it) }
-            }
-            when (result) {
-                is Outcome.Success -> {
-                    // 发布到公共 Download/GhReleaseBoost，让系统文件管理器可见；失败则保留私有文件。
-                    val publicUri = PublicDownloads.publish(applicationContext, result.data, isUpdate)
-                    val targetUri: Uri
-                    if (publicUri != null) {
-                        result.data.delete()
-                        targetUri = publicUri
-                    } else {
-                        targetUri = FileProvider.getUriForFile(
-                            applicationContext,
-                            "${packageName}.fileprovider",
-                            result.data,
-                        )
+        val job = scope.launch {
+            try {
+                val engine = DownloadEngine(applicationContext)
+                // 是否走鉴权由 ViewModel 的「私有仓库白名单」决定，Service 只按传入参数执行：
+                // - 白名单命中（私有包）→ 传了 token，直接鉴权直连，不浪费镜像测速的超时时间；
+                // - 其余（公开包/自更新）→ 不传 token，走多源加速。凭据绝不拼进镜像 URL。
+                val privateMode = token.isNotBlank() && assetId > 0 &&
+                    authOwner.isNotBlank() && authRepo.isNotBlank()
+                fun report(p: DownloadProgress) {
+                    setTask(taskId, DownloadTaskInfo(taskId, name, p))
+                    nm.notify(notifId, buildNotification(
+                        name, p.percent, p.bytesPerSecond, p.source, true,
+                    ))
+                }
+                val result = if (privateMode) {
+                    engine.downloadPrivate(authOwner, authRepo, assetId, token, File(path), size, sha) { report(it) }
+                } else {
+                    engine.download(url, File(path), size, sha) { report(it) }
+                }
+                when (result) {
+                    is Outcome.Success -> {
+                        // 发布到公共 Download/GhReleaseBoost，让系统文件管理器可见；失败则保留私有文件。
+                        val publicUri = PublicDownloads.publish(applicationContext, result.data, isUpdate)
+                        val targetUri: Uri
+                        if (publicUri != null) {
+                            result.data.delete()
+                            targetUri = publicUri
+                        } else {
+                            targetUri = FileProvider.getUriForFile(
+                                applicationContext,
+                                "${packageName}.fileprovider",
+                                result.data,
+                            )
+                        }
+                        _finished.value = FinishedDownload(targetUri.toString(), name, isUpdate)
+                        nm.notify(notifId, buildNotification(name, 100, 0, "下载完成 · 已存入 Download/${PublicDownloads.SUBDIR}", false))
                     }
-                    _finished.value = FinishedDownload(targetUri.toString(), name, isUpdate)
-                    nm.notify(NOTIFICATION_ID, buildNotification(name, 100, 0, "下载完成 · 已存入 Download/${PublicDownloads.SUBDIR}", false))
+                    is Outcome.Error -> {
+                        _error.value = result.message
+                        nm.notify(notifId, buildNotification(name, -1, 0, "下载失败：${result.message}", false))
+                    }
                 }
-                is Outcome.Error -> {
-                    _error.value = result.message
-                    nm.notify(NOTIFICATION_ID, buildNotification(name, -1, 0, "下载失败：${result.message}", false))
+            } catch (e: CancellationException) {
+                // 用户取消：引擎在读取循环里检测到协程取消后抛出，清理临时分片。
+                parts[taskId]?.delete()
+                nm.notify(notifId, buildNotification(name, CANCELLED_PERCENT, 0, "已取消下载", false))
+            } finally {
+                parts.remove(taskId)
+                jobs.remove(taskId)
+                removeTask(taskId)
+                // 仅当没有任何任务在跑时才停止服务；否则其它任务继续。
+                if (jobs.isEmpty()) {
+                    _active.value = false
+                    stopSelf()
                 }
             }
-            _active.value = false
-            stopSelf()
         }
+        jobs[taskId] = job
         return START_NOT_STICKY
+    }
+
+    private fun cancelTask(id: Int) {
+        jobs[id]?.cancel()
+    }
+
+    private fun setTask(id: Int, info: DownloadTaskInfo) {
+        _tasks.value = (_tasks.value.filterNot { it.id == id } + info).sortedBy { it.id }
+    }
+
+    private fun removeTask(id: Int) {
+        _tasks.value = _tasks.value.filterNot { it.id == id }
     }
 
     private fun buildNotification(
@@ -140,7 +188,12 @@ class DownloadService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0,
         )
-        val title = if (percent < 0) "下载失败" else if (percent >= 100) "下载完成 · $name" else "下载中 · $name"
+        val title = when {
+            percent == CANCELLED_PERCENT -> "已取消下载 · $name"
+            percent < 0 -> "下载失败"
+            percent >= 100 -> "下载完成 · $name"
+            else -> "下载中 · $name"
+        }
         val text = buildString {
             if (percent in 0..100) append("$percent%  ")
             if (speed > 0) append("${speed / 1024} KB/s  ")
@@ -169,7 +222,7 @@ class DownloadService : Service() {
             return builder.build()
         }
 
-        // 完成 / 失败：普通通知，不请求提升。
+        // 完成 / 失败 / 取消：普通通知，不请求提升。
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
             .setContentTitle(title)
@@ -199,7 +252,8 @@ class DownloadService : Service() {
     companion object {
         // 换了新的 channel id，避免旧渠道的 IMPORTANCE_LOW 设置残留导致无法提升。
         private const val CHANNEL_ID = "download_progress_live"
-        private const val NOTIFICATION_ID = 1001
+        private const val NOTIFICATION_ID_BASE = 1000
+        private const val CANCELLED_PERCENT = -2
         private const val EXTRA_URL = "url"
         private const val EXTRA_PATH = "path"
         private const val EXTRA_NAME = "name"
@@ -211,8 +265,8 @@ class DownloadService : Service() {
         private const val EXTRA_REPO = "auth_repo"
         private const val EXTRA_ASSET_ID = "asset_id"
 
-        private val _progress = MutableStateFlow(DownloadProgress(0, 0, "", 0, 0))
-        val progress: StateFlow<DownloadProgress> = _progress
+        private val _tasks = MutableStateFlow<List<DownloadTaskInfo>>(emptyList())
+        val tasks: StateFlow<List<DownloadTaskInfo>> = _tasks
         private val _active = MutableStateFlow(false)
         val active: StateFlow<Boolean> = _active
         private val _finished = MutableStateFlow<FinishedDownload?>(null)
@@ -245,6 +299,11 @@ class DownloadService : Service() {
             } else {
                 context.startService(intent)
             }
+        }
+
+        /** 请求取消某个下载任务；直接走服务实例，避免后台 startService 限制。 */
+        fun cancel(context: Context, taskId: Int) {
+            instance?.cancelTask(taskId)
         }
 
         fun clearEvents() {
