@@ -6,6 +6,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -141,6 +143,7 @@ class DownloadEngine(private val context: Context) {
                     resp.body?.byteStream()?.use { input ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive() // 响应取消
                             val n = input.read(buf)
                             if (n < 0) break
                             raf.write(buf, 0, n)
@@ -215,6 +218,7 @@ class DownloadEngine(private val context: Context) {
                 val buf = ByteArray(16 * 1024)
                 resp.body?.byteStream()?.use { input ->
                     while (got < PROBE_BYTES) {
+                        currentCoroutineContext().ensureActive() // 响应取消
                         val n = input.read(buf)
                         if (n < 0) break
                         got += n
@@ -274,6 +278,7 @@ class DownloadEngine(private val context: Context) {
                     resp.body?.byteStream()?.use { input ->
                         val buf = ByteArray(64 * 1024)
                         while (true) {
+                            currentCoroutineContext().ensureActive() // 响应取消
                             val n = input.read(buf)
                             if (n < 0) break
                             raf.write(buf, 0, n)
