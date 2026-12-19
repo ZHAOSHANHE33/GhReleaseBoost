@@ -81,6 +81,14 @@ class RepoStore(private val context: Context) {
         prefs.edit().putString("history", json.encodeToString(current)).apply()
     }
 
+    /** 删除单条历史：用 time + name 精确匹配（同一时刻下载多个文件时 name 不同）。 */
+    fun removeHistory(entry: HistoryEntry) {
+        val current = history().filterNot {
+            it.time == entry.time && it.name == entry.name && it.owner.equals(entry.owner, true) && it.repo.equals(entry.repo, true)
+        }
+        prefs.edit().putString("history", json.encodeToString(current)).apply()
+    }
+
     fun clearHistory() { prefs.edit().remove("history").apply() }
 
     // ---------- Token 校验 ----------
