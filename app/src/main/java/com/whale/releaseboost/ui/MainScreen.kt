@@ -95,6 +95,7 @@ import com.whale.releaseboost.data.Release
 import com.whale.releaseboost.data.extractGithubUrl
 import com.whale.releaseboost.data.parseRepoInput
 import com.whale.releaseboost.service.DownloadService
+import com.whale.releaseboost.service.DownloadTaskInfo
 import com.whale.releaseboost.theme.ThemeMode
 import com.whale.releaseboost.util.AppInstaller
 import kotlinx.coroutines.launch
@@ -115,6 +116,7 @@ fun MainScreen(vm: MainViewModel) {
     var showScanner by remember { mutableStateOf(false) }
     var showTokenCheck by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
+    var confirmCancelTask by remember { mutableStateOf<DownloadTaskInfo?>(null) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
     val requestCamera = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -124,8 +126,7 @@ fun MainScreen(vm: MainViewModel) {
     }
     val downloads by vm.downloads.collectAsState()
     val historyList by vm.history.collectAsState()
-    val downloading by DownloadService.active.collectAsState()
-    val progress by DownloadService.progress.collectAsState()
+    val downloadTasks by DownloadService.tasks.collectAsState()
     // 凝光卡片配色：跟随 CouiTheme 的深浅状态，与财联社 CouiPageDefaults.themeColors 一致。
     // themeColors 本身是 @Composable，必须在组合作用域直接调用（不能塞进 remember 的 lambda）。
     // LocalCouiDarkTheme.current 返回 Boolean?，用 == true 归一为非空 Boolean。
@@ -159,6 +160,21 @@ fun MainScreen(vm: MainViewModel) {
                 }) { Text("确认") }
             },
             dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("取消") } },
+        )
+    }
+    confirmCancelTask?.let { task ->
+        AlertDialog(
+            onDismissRequest = { confirmCancelTask = null },
+            title = { Text("取消下载") },
+            text = { Text("确定取消下载「${task.name}」吗？已下载的部分会被删除，此操作不可撤销。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    DownloadService.cancel(context, task.id)
+                    confirmCancelTask = null
+                    scope.launch { snackbar.showSnackbar("已取消下载 ${task.name}") }
+                }) { Text("确认取消") }
+            },
+            dismissButton = { TextButton(onClick = { confirmCancelTask = null }) { Text("继续下载") } },
         )
     }
     if (showScanner) {
@@ -255,7 +271,8 @@ fun MainScreen(vm: MainViewModel) {
                     onExpand = { expandedTag = if (expandedTag == it) null else it },
                     onScan = { requestCamera.launch(Manifest.permission.CAMERA) },
                     onPaste = { clipboard.getText()?.let { vm.onInputChange(it.text) } },
-                    downloading = downloading, progress = progress,
+                    tasks = downloadTasks,
+                    onCancel = { confirmCancelTask = it },
                     onDownload = { asset, version ->
                         val pair = parseRepoInput(ui.input)
                         vm.downloadAsset(
@@ -301,8 +318,8 @@ private fun DownloadTab(
     onExpand: (String) -> Unit,
     onScan: () -> Unit,
     onPaste: () -> Unit,
-    downloading: Boolean,
-    progress: com.whale.releaseboost.data.DownloadProgress,
+    tasks: List<DownloadTaskInfo>,
+    onCancel: (DownloadTaskInfo) -> Unit,
     onDownload: (Asset, String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -353,13 +370,20 @@ private fun DownloadTab(
             if (ui.querySource.isNotBlank() && !ui.loading) {
                 Text(ui.querySource, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (downloading) {
+            tasks.forEach { task ->
+                val progress = task.progress
                 Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("正在下载 ${progress.percent}%", style = MaterialTheme.typography.titleSmall, color = colors.title)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${task.name} · ${progress.percent}%", style = MaterialTheme.typography.titleSmall, color = colors.title, maxLines = 1)
+                            }
                             if (progress.bytesPerSecond > 0) {
                                 Text("${progress.bytesPerSecond / 1024} KB/s", style = MaterialTheme.typography.bodySmall, color = colors.summary)
+                            }
+                            // 取消按钮：小 x，点击后由上层弹二次确认。
+                            IconButton(onClick = { onCancel(task) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "取消下载", tint = colors.summary, modifier = Modifier.size(18.dp))
                             }
                         }
                         LinearProgressIndicator(progress = { progress.percent.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth())
@@ -503,17 +527,25 @@ private fun HistoryTab(
             Text("下载历史", style = MaterialTheme.typography.titleMedium, color = colors.title)
         }
         items(history, key = { "${it.owner}/${it.repo}|${it.version}|${it.name}|${it.time}" }) { h ->
-            Group(colors = colors, modifier = Modifier.fillMaxWidth().clickableRow {
-                vm.onInputChange("https://github.com/${h.owner}/${h.repo}")
-                onGotoDownload()
-                vm.loadReleases(force = false)
-            }) {
-                Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("${h.owner}/${h.repo}", style = MaterialTheme.typography.titleSmall, color = colors.title)
-                    Text(
-                        "${h.version} · ${h.name} · ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.time))}",
-                        style = MaterialTheme.typography.bodySmall, color = colors.summary,
-                    )
+            Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.weight(1f).clickableRow {
+                            vm.onInputChange("https://github.com/${h.owner}/${h.repo}")
+                            onGotoDownload()
+                            vm.loadReleases(force = false)
+                        }
+                    ) {
+                        Text("${h.owner}/${h.repo}", style = MaterialTheme.typography.titleSmall, color = colors.title)
+                        Text(
+                            "${h.version} · ${h.name} · ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(h.time))}",
+                            style = MaterialTheme.typography.bodySmall, color = colors.summary,
+                        )
+                    }
+                    // 单条删除：不影响其它历史，也不删除已下载文件。
+                    IconButton(onClick = { vm.removeHistory(h) }) {
+                        Icon(Icons.Default.Close, contentDescription = "删除这条历史", tint = colors.summary, modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }
