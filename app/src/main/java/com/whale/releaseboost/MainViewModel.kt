@@ -24,9 +24,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
+/** Release 列表默认只显示最新版本数，上滑/点「加载更多」再逐页放行旧版本。 */
+private const val RELEASE_PAGE_SIZE = 5
+
 data class MainUiState(
     val input: String = "",
     val releases: List<Release> = emptyList(),
+    /** 当前展示前 N 个版本；releases 仍是全量，避免重复请求。 */
+    val visibleCount: Int = RELEASE_PAGE_SIZE,
     val loading: Boolean = false,
     val error: String? = null,
     val querySource: String = "",
@@ -102,7 +107,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(
                         loading = false,
                         releases = result.data,
-                        querySource = "已加载 $full · ${result.data.size} 个 Release",
+                        visibleCount = RELEASE_PAGE_SIZE,
+                        querySource = "已加载 $full · 共 ${result.data.size} 个版本",
                     )
                 }
                 is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
@@ -198,6 +204,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun consumeToast() { _ui.value = _ui.value.copy(toast = null) }
 
+    /** 加载更多旧版本：每次放行一页，不重复请求网络。 */
+    fun loadMore() {
+        val total = _ui.value.releases.size
+        val next = (_ui.value.visibleCount + RELEASE_PAGE_SIZE).coerceAtMost(total)
+        if (next != _ui.value.visibleCount) _ui.value = _ui.value.copy(visibleCount = next)
+    }
+
     fun loadReleases(force: Boolean = false) {
         val parsed = parseReleaseUrl(_ui.value.input)
         if (parsed == null) {
@@ -215,9 +228,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(
                         loading = false,
                         releases = filtered,
+                        visibleCount = RELEASE_PAGE_SIZE,
                         querySource = if (parsed.tag != null && filtered.isEmpty())
                             "没有找到 $parsed.tag 这个版本"
-                        else "已加载 ${filtered.size} 个 Release",
+                        else "已加载 ${filtered.size} 个版本 · 默认显示最新",
                     )
                 }
                 is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
