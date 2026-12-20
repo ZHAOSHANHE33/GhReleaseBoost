@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
@@ -62,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -118,6 +120,8 @@ fun MainScreen(vm: MainViewModel) {
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmCancelTask by remember { mutableStateOf<DownloadTaskInfo?>(null) }
     var expandedTag by remember { mutableStateOf<String?>(null) }
+    // 更新日志的展开状态按版本独立保存，与资产列表的展开互不影响。
+    var expandedNotesTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     val requestCamera = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -269,6 +273,11 @@ fun MainScreen(vm: MainViewModel) {
                 Tab.DOWNLOAD -> DownloadTab(
                     vm = vm, ui = ui, expandedTag = expandedTag, colors = couiColors,
                     onExpand = { expandedTag = if (expandedTag == it) null else it },
+                    expandedNotesTags = expandedNotesTags,
+                    onToggleNotes = { tag ->
+                        expandedNotesTags = if (tag in expandedNotesTags) expandedNotesTags - tag else expandedNotesTags + tag
+                    },
+                    onLoadMore = { vm.loadMore() },
                     onScan = { requestCamera.launch(Manifest.permission.CAMERA) },
                     onPaste = { clipboard.getText()?.let { vm.onInputChange(it.text) } },
                     tasks = downloadTasks,
@@ -316,6 +325,9 @@ private fun DownloadTab(
     expandedTag: String?,
     colors: CouiPageColors,
     onExpand: (String) -> Unit,
+    expandedNotesTags: Set<String>,
+    onToggleNotes: (String) -> Unit,
+    onLoadMore: () -> Unit,
     onScan: () -> Unit,
     onPaste: () -> Unit,
     tasks: List<DownloadTaskInfo>,
@@ -323,8 +335,27 @@ private fun DownloadTab(
     onDownload: (Asset, String) -> Unit,
 ) {
     val context = LocalContext.current
+    val listState = rememberLazyListState()
+    // 上滑接近底部时自动放行下一页，配合底部「加载更多」按钮，两条路都能加载旧版本。
+    val nearEnd by remember {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            lastVisible >= info.totalItemsCount - 3
+        }
+    }
+    // 只有用户真正上滑过才自动翻页，避免刚进页面就把全部版本一口气加载出来。
+    val hasScrolled by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    LaunchedEffect(nearEnd, hasScrolled, ui.visibleCount, ui.releases.size) {
+        if (nearEnd && hasScrolled && ui.visibleCount < ui.releases.size) onLoadMore()
+    }
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        state = listState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -399,14 +430,27 @@ private fun DownloadTab(
                 }
             }
         }
-        items(ui.releases, key = { it.tag }) { release ->
+        val visibleReleases = ui.releases.take(ui.visibleCount)
+        items(visibleReleases, key = { it.tag }) { release ->
             ReleaseCard(
                 release = release,
                 expanded = expandedTag == release.tag,
                 colors = colors,
+                notesExpanded = release.tag in expandedNotesTags,
+                onToggleNotes = { onToggleNotes(release.tag) },
                 onToggle = { onExpand(release.tag) },
                 onDownload = { asset -> onDownload(asset, release.tag) },
             )
+        }
+        if (ui.visibleCount < ui.releases.size) {
+            item {
+                OutlinedButton(
+                    onClick = onLoadMore,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("加载更多版本（还有 ${ui.releases.size - ui.visibleCount} 个）")
+                }
+            }
         }
     }
 }
@@ -563,6 +607,8 @@ private fun ReleaseCard(
     release: Release,
     expanded: Boolean,
     colors: CouiPageColors,
+    notesExpanded: Boolean,
+    onToggleNotes: () -> Unit,
     onToggle: () -> Unit,
     onDownload: (Asset) -> Unit,
 ) {
@@ -583,7 +629,36 @@ private fun ReleaseCard(
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = colors.title)
             }
             if (release.notes.isNotBlank()) {
-                Text(release.notes.take(300), style = MaterialTheme.typography.bodySmall, color = colors.summary, maxLines = 4)
+                // 日志过长才需要折叠按钮：短日志直接全显示，不打扰用户。
+                val longNotes = release.notes.length > 160 || release.notes.lines().size > 5
+                Text(
+                    text = release.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.summary,
+                    maxLines = if (notesExpanded || !longNotes) Int.MAX_VALUE else 4,
+                )
+                if (longNotes) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onToggleNotes)
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Text(
+                            text = if (notesExpanded) "收起更新日志" else "展开完整更新日志",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
+                        )
+                        Icon(
+                            if (notesExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
             }
             if (expanded) {
                 val ranked = AssetRanker.rank(release.assets)
