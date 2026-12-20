@@ -2,6 +2,17 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.1.3] — 2026-12-20
+
+Release 列表浏览体验版。
+
+### 新增
+- **更新日志完整显示**：Release 卡片里的更新日志不再截断到 300 字 / 4 行；长日志显示「展开完整更新日志」，点开看全文，再点「收起更新日志」折回。展开状态按版本独立保存，与资产列表的展开互不影响
+- **Release 分页加载**：默认只显示最新 5 个版本，不再一次性铺开全部；上滑接近底部自动加载下一页，或点底部「加载更多版本（还有 N 个）」按钮手动加载，旧版本按需呈现
+
+### 改进
+- 查询提示文案改为「已加载 N 个版本 · 默认显示最新」，不再随着翻页变成过时的数字
+
 ## [v2.1.2] — 2026-12-19
 
 多任务下载与交互完善版。
@@ -165,6 +176,7 @@
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.1.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.3
 [v2.1.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.2
 [v2.1.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.1
 [v2.1.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.0
