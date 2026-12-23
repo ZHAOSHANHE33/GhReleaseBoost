@@ -2,6 +2,14 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.1.4] — 2026-12-23
+
+下载管理时间修复版。
+
+### 修复
+- **下载管理时间显示成 1970-01-22**：`MediaStore` 的 `DATE_MODIFIED` 是秒级 Unix 时间戳，界面却直接当毫秒交给 `Date()`，差了 1000 倍，导致 2026 年下载的文件显示成 1970 年 1 月；现在读取数据层统一转换为毫秒，并在发布完成时显式写入当前时间，显示的就是文件生成时刻
+- 下载管理时间格式加上年份（`yyyy-MM-dd HH:mm`），跨年不再只看月日混淆
+
 ## [v2.1.3] — 2026-12-20
 
 Release 列表浏览体验版。
@@ -176,6 +184,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.1.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.4
 [v2.1.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.3
 [v2.1.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.2
 [v2.1.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.1
