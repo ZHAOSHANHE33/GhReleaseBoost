@@ -751,7 +751,7 @@ private fun DownloadsDialog(vm: MainViewModel, files: List<PublicDownload>, onDi
                                     Text(
                                         buildString {
                                             append(Formatter.formatShortFileSize(context, item.size))
-                                            append(" · ${java.text.SimpleDateFormat("MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.lastModified))}")
+                                            append(" · ${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault()).format(java.util.Date(item.lastModified))}")
                                             if (item.fromUpdate) append(" · 更新包")
                                         },
                                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
