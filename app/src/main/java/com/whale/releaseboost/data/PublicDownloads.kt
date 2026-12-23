@@ -12,6 +12,7 @@ data class PublicDownload(
     val uri: Uri,
     val name: String,
     val size: Long,
+    /** 文件生成/最后修改时间，毫秒级 Unix 时间戳（与 HistoryEntry.time 一致）。 */
     val lastModified: Long,
     val fromUpdate: Boolean,
 )
@@ -58,7 +59,11 @@ object PublicDownloads {
             cr.openOutputStream(uri)?.use { out ->
                 source.inputStream().use { input -> input.copyTo(out) }
             } ?: throw java.io.IOException("无法打开输出流")
-            val done = ContentValues().apply { put(COL_PENDING, 0) }
+            // DATE_MODIFIED 是秒级时间戳；显式写当前秒，确保下载管理显示的是文件生成时刻。
+            val done = ContentValues().apply {
+                put(COL_PENDING, 0)
+                put(COL_DATE, System.currentTimeMillis() / 1000)
+            }
             cr.update(uri, done, null, null)
             uri
         } catch (e: Exception) {
@@ -99,7 +104,8 @@ object PublicDownloads {
                     ),
                     name = c.getString(iName) ?: "download",
                     size = c.getLong(iSize),
-                    lastModified = c.getLong(iDate),
+                    // MediaStore 的 DATE_MODIFIED 是秒，转毫秒后才能直接交给 java.util.Date 格式化。
+                    lastModified = c.getLong(iDate) * 1000L,
                     fromUpdate = iDesc >= 0 && c.getString(iDesc) == MARK_UPDATE,
                 )
             }
