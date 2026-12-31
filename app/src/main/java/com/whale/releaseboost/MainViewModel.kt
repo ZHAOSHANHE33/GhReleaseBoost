@@ -20,6 +20,7 @@ import com.whale.releaseboost.data.SelfUpdater
 import com.whale.releaseboost.data.parseReleaseUrl
 import com.whale.releaseboost.service.DownloadService
 import com.whale.releaseboost.theme.ThemeMode
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -37,6 +38,12 @@ data class MainUiState(
     val error: String? = null,
     val querySource: String = "",
     val toast: String? = null,
+    /** 列表对应的仓库（owner/repo 小写）：换仓库时先清空旧列表，刷新同一仓库时保留。 */
+    val loadedKey: String = "",
+    /** 列表对应的仓库原始写法（保留大小写），下载/收藏都以它为准，不读可能被改过的输入框。 */
+    val loadedRepo: String = "",
+    /** 链接带 tag 只筛出单个版本：此时不把该版本标成「最新」。 */
+    val singleTag: Boolean = false,
 )
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
@@ -57,6 +64,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val dynamicColor: StateFlow<Boolean> = _dynamicColor
 
     private val ctx: Application get() = getApplication()
+
+    private var loadJob: Job? = null
+    private var favoriteJob: Job? = null
+    private var tokenJob: Job? = null
 
     // 注意：init 块必须放在所有 StateFlow 属性之后。
     // Kotlin 按源码顺序初始化，若此处提前 launch，Dispatchers.Main.immediate
@@ -94,25 +105,29 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearFavorites() { favorites.value.forEach { store.removeFavorite(it.owner, it.repo) }; refreshFavorites() }
 
-    /** 收藏页「查更新」：填入链接并强制刷新，拿到最新版本后回填收藏记录。 */
+    /** 收藏页「查更新」：只刷新该收藏的版本状态与提示，不劫持下载页的输入框和列表。 */
     fun checkFavoriteUpdate(item: FavoriteRepo) {
         val full = "${item.owner}/${item.repo}"
-        onInputChange("https://github.com/$full")
+        favoriteJob?.cancel()
         _ui.value = _ui.value.copy(loading = true, error = null)
-        viewModelScope.launch {
+        favoriteJob = viewModelScope.launch {
             when (val result = repo.releases(item.owner, item.repo, force = true)) {
                 is Outcome.Success -> {
-                    val newest = result.data.firstOrNull()?.versionName.orEmpty()
+                    val newest = (result.data.firstOrNull { !it.prerelease } ?: result.data.firstOrNull())
+                        ?.versionName.orEmpty()
                     store.updateFavoriteVersion(item.owner, item.repo, newest)
                     refreshFavorites()
-                    _ui.value = _ui.value.copy(
-                        loading = false,
-                        releases = result.data,
-                        visibleCount = RELEASE_PAGE_SIZE,
-                        querySource = "已加载 $full · 共 ${result.data.size} 个版本",
-                    )
+                    val last = item.lastVersion.removePrefix("v").removePrefix("V")
+                    val msg = when {
+                        newest.isBlank() -> "$full 还没有发布版本"
+                        newest == last -> "$full 已是最新 v$newest"
+                        else -> "$full 最新版本 v$newest"
+                    }
+                    _ui.value = _ui.value.copy(loading = false, toast = msg)
                 }
-                is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
+                is Outcome.Error -> _ui.value = _ui.value.copy(
+                    loading = false, toast = "检查 $full 失败：${result.message}",
+                )
             }
         }
     }
@@ -139,8 +154,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val tokenCheck: StateFlow<TokenCheckState> = _tokenCheck
 
     fun verifyToken() {
+        tokenJob?.cancel()
         _tokenCheck.value = TokenCheckState(checking = true)
-        viewModelScope.launch {
+        tokenJob = viewModelScope.launch {
             val info = store.verifyToken(repo.token)
             if (info.error == null) store.savePrivateRepos(info.repos)
             _tokenCheck.value = TokenCheckState(
@@ -177,31 +193,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putBoolean("dynamic", enabled).apply()
     }
 
-    var token: String
+    /** Token 只读：写入统一走 [saveToken]。 */
+    val token: String
         get() = repo.token
-        set(value) {
-            // Token 变了，旧的私有仓库白名单即失效，清空避免误判。
-            if (value.trim() != repo.token) store.clearPrivateRepos()
-            repo.token = value
-        }
 
-    /**
-     * 保存 Token 并静默校验一次，自动建立私有仓库白名单。
-     * 用户不必手动点「校验 Token」，填完即可正确下载私有包。
-     */
-    fun saveTokenAndVerify(value: String) {
-        val changed = value.trim() != repo.token
-        if (changed) store.clearPrivateRepos()
-        repo.token = value
-        if (value.isNotBlank()) {
-            viewModelScope.launch {
-                val info = store.verifyToken(value)
-                if (info.error == null) store.savePrivateRepos(info.repos)
-            }
-        }
-    }
-
-    /** 只保存 Token（清掉旧的私有仓库白名单），由调用方随后用 verifyToken 刷新账号与仓库状态。 */
+    /** 保存 Token 并清掉旧的私有仓库白名单，由调用方随后用 verifyToken 刷新账号与仓库状态。 */
     fun saveToken(value: String) {
         val v = value.trim()
         if (v != repo.token) store.clearPrivateRepos()
@@ -211,6 +207,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun onInputChange(s: String) { _ui.value = _ui.value.copy(input = s) }
 
     fun consumeToast() { _ui.value = _ui.value.copy(toast = null) }
+
+    fun consumeError() { _ui.value = _ui.value.copy(error = null) }
 
     /** 加载更多旧版本：每次放行一页，不重复请求网络。 */
     fun loadMore() {
@@ -225,8 +223,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             _ui.value = _ui.value.copy(error = "无法识别链接，请输入 github.com/owner/repo 或 Release 链接")
             return
         }
-        _ui.value = _ui.value.copy(loading = true, error = null)
-        viewModelScope.launch {
+        val key = "${parsed.owner}/${parsed.repo}".lowercase()
+        val sameRepo = _ui.value.loadedKey == key
+        // 取消上一次未完成的查询，避免旧请求晚到覆盖新结果。
+        loadJob?.cancel()
+        _ui.value = _ui.value.copy(
+            loading = true,
+            error = null,
+            // 换仓库先清空旧列表，避免失败时还展示上一个仓库的 Release；同仓库刷新则保留旧列表。
+            releases = if (sameRepo) _ui.value.releases else emptyList(),
+            visibleCount = if (sameRepo) _ui.value.visibleCount else RELEASE_PAGE_SIZE,
+            querySource = if (sameRepo) _ui.value.querySource else "",
+            loadedKey = key,
+            loadedRepo = if (sameRepo) _ui.value.loadedRepo else "",
+        )
+        loadJob = viewModelScope.launch {
             when (val result = repo.releases(parsed.owner, parsed.repo, force)) {
                 is Outcome.Success -> {
                     // 链接里带 tag 就只留那一个版本
@@ -237,8 +248,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                         loading = false,
                         releases = filtered,
                         visibleCount = RELEASE_PAGE_SIZE,
+                        loadedRepo = "${parsed.owner}/${parsed.repo}",
+                        singleTag = parsed.tag != null,
                         querySource = if (parsed.tag != null && filtered.isEmpty())
-                            "没有找到 $parsed.tag 这个版本"
+                            "没有找到 ${parsed.tag} 这个版本"
                         else "已加载 ${filtered.size} 个版本 · 默认显示最新",
                     )
                 }
