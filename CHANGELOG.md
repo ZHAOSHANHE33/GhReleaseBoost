@@ -2,6 +2,27 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.2.0] — 2026-12-31
+
+COUI 17.0.3 升级 + 远程镜像池 + 死源拉黑。
+
+### 升级
+- **COUI-Kit 0.0.1-alpha20 → 17.0.3 正式版**，同时接入同版本 `coui-icons`：
+  - 底栏开启选中胶囊（`showSelectionIndicator`）、拖动切页触感反馈默认生效
+  - 自带 120Hz 掉帧修复、Android 14+ 悬浮表面渲染优化、底栏误触/滚动冲突修复
+- 接入本版本组件：
+  - **ProgressBar 锥光进度条**：替换下载任务卡里的 M3 进度条，深色模式开启锥光
+  - **UnderlinedTextField**：首页链接输入框、设置里的 Token 输入框换成 COUI 输入框（带焦点下划线、内置清除按钮）
+  - **LoadingDialog**：查询 Release、校验 Token 时显示 COUI 加载弹窗
+  - **Chip**：资产行的「推荐本机 / 通用 / 非安装包」标签改为 COUI 胶囊 Chip
+  - **couiGlassPanel**：下载中的任务卡使用凝光玻璃面板
+  - **coui-icons**：搜索、扫码、关闭、设置、删除等图标换成 ColorOS 风格
+
+### 新增
+- **远程镜像列表**：新增 `mirrors.json` + 候选池 `mirrors-candidates.txt`，GitHub Actions 每天定时实测候选镜像并回写 `mirrors.json`；App 启动时异步拉取（raw → jsDelivr → 镜像代理兜底），版本递增才覆盖，本地缓存 6 小时，拉不到就用缓存或 APK 内置列表，不阻塞下载
+- **死源短期拉黑**：下载探测失败的镜像记 10 分钟「死亡时间」，期间不再浪费 6 秒探测，仅排到队尾做最后兜底；探测成功立即解除；直连永不拉黑
+- **内置镜像更新**：移除已 DNS 失效的 `ghfast.top`、`moeyy.xyz`，换成本次实测存活的 `gh-proxy.com`、`ghproxy.net`、`gh.catmak.name`、`ghproxy.xzhouqd.com`、`hub.ddayh.com`、`gh.idayer.com`
+
 ## [v2.1.4] — 2026-12-23
 
 下载管理时间修复版。
@@ -184,6 +205,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.2.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.0
 [v2.1.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.4
 [v2.1.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.3
 [v2.1.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.2
