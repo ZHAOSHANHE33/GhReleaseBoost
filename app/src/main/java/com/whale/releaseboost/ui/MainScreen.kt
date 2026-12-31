@@ -73,6 +73,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.chip.Chip
@@ -336,6 +337,16 @@ private fun DownloadTab(
     onDownload: (Asset, String) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    // 流体云（Live Update）依赖两个系统开关：通知总开关 + 实时通知开关。
+    // 任一被关（系统自动关或用户手动关），下载就只能在 App 内看进度，需引导一键去开启。
+    val context = LocalContext.current
+    var notificationsOn by remember { mutableStateOf(AppInstaller.notificationsEnabled(context)) }
+    var promotedOn by remember { mutableStateOf(AppInstaller.canPostPromoted(context)) }
+    LifecycleResumeEffect(context) {
+        notificationsOn = AppInstaller.notificationsEnabled(context)
+        promotedOn = AppInstaller.canPostPromoted(context)
+        onPauseOrDispose { }
+    }
     // COUI 加载弹窗：查询 Release 时居中显示，替代卡片里的行内转圈。
     LoadingDialog(visible = ui.loading, message = "正在查询 Release…")
     // 上滑接近底部时自动放行下一页，配合底部「加载更多」按钮，两条路都能加载旧版本。
@@ -405,6 +416,31 @@ private fun DownloadTab(
             }
             if (ui.querySource.isNotBlank() && !ui.loading) {
                 Text(ui.querySource, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // 流体云 / 实时通知被系统关闭时给出提示 + 一键去开启（正常时不显示，不占地方）。
+            if (!promotedOn || !notificationsOn) {
+                Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (!notificationsOn) "通知权限已关闭" else "流体云 / 实时更新已关闭",
+                                style = MaterialTheme.typography.titleSmall, color = colors.title,
+                            )
+                            Text(
+                                if (!notificationsOn) "系统收不到下载通知，进度无法显示在通知栏和流体云"
+                                else "到系统设置开启后，下载进度才会显示在状态栏胶囊 / 流体云",
+                                style = MaterialTheme.typography.bodySmall, color = colors.summary,
+                            )
+                        }
+                        TextButton(onClick = {
+                            if (!notificationsOn) AppInstaller.openNotificationSettings(context)
+                            else AppInstaller.openPromotedSettings(context)
+                        }) { Text("去开启", color = colors.accent) }
+                    }
+                }
             }
             tasks.forEach { task ->
                 key(task.id) {
@@ -915,6 +951,11 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
     val dynamic by vm.dynamicColor.collectAsState()
     val context = LocalContext.current
     var promotedAllowed by remember { mutableStateOf(AppInstaller.canPostPromoted(context)) }
+    // 从系统设置返回后刷新开关状态，避免一直显示旧值。
+    LifecycleResumeEffect(context) {
+        promotedAllowed = AppInstaller.canPostPromoted(context)
+        onPauseOrDispose { }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("设置") },
