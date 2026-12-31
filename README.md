@@ -14,14 +14,14 @@
 
 - **Release 下载**：仓库地址、`releases/tag/vX`、单个 `releases/download/...` 链接都能识别；支持浏览器分享、点 GitHub 链接直接跳转、扫码填入
 - **浏览体验**：版本默认只显示最新 5 个，上滑到底或点「加载更多」按需加载旧版本；更新日志可展开看全文、再点收起，不再截断
-- **多源测速**：并发探测 ghfast.top / ghproxy.net / gh-proxy.com / moeyy.xyz 与官方直连，按实测速度排序；慢源（< 12 KB/s）自动换源
+- **多源测速**：镜像列表由仓库 `mirrors.json` 下发（GitHub Actions 每日巡检候选题库 `mirrors-candidates.txt` 自动更新），App 启动异步拉取并缓存；下载时并发实测吞吐排序，慢源（< 12 KB/s）自动换源，探测失败的源短期拉黑 10 分钟，官方直连兜底
 - **断点续传**：`.part` + HTTP `Range`，中断后接着下
 - **校验**：有 `digest` 或同名 `.sha256` 时做 SHA-256 严格校验；校验失败不换源重试（镜像不可信）
 - **实时进度**：前台服务 + Android 16 Live Update 状态栏胶囊，退到后台照样下
 - **下载管理**：成品发布到公共 `Download/GhReleaseBoost`，系统文件管理器可见；打开/安装、删除、清空
 - **收藏与历史**：收藏仓库一键查更新，下载历史留痕
 - **私有仓库**：填 Token 后可浏览、鉴权直连下载私有附件（不走镜像、不加速）；Token 校验页显示权限范围与可访问仓库
-- **界面**：COUI 凝光悬浮底栏，Material You 动态配色，跟随系统深浅色
+- **界面**：COUI-Kit 17.0.3 凝光悬浮底栏（选中胶囊 + 触感反馈）、玻璃面板、锥光进度条、COUI 输入框与图标集，Material You 动态配色，跟随系统深浅色
 
 ## 它怎么工作
 
@@ -79,5 +79,5 @@ git push origin v2.0.6
 
 - 多源测速、换源、续传的实现思路来自 [Mei](https://github.com/Godwin9527/Mei) 与 LumaGA-Coui。
 - SHA-256 严格校验与「校验失败不重试」的设计来自 CirrusMusic。
-- 悬浮底栏与凝光视效使用 [COUI-Kit](https://github.com/itoseo/coui)，与财联社电报同款配方。
+- 悬浮底栏与凝光视效使用 [COUI-Kit](https://github.com/ItosEO/COUI-Kit) 17.0.3，与财联社电报同款配方。
 - 图标素材由用户提供。
