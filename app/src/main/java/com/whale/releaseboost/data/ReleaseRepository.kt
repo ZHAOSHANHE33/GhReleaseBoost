@@ -62,7 +62,8 @@ class ReleaseRepository(private val context: Context) {
                 return@withContext fromWeb
             }
 
-            if (cached != null && cached.releases.isNotEmpty()) {
+            // 只有非强制刷新才在失败时退回旧缓存；手动刷新/查更新失败要明确报错，不能拿旧数据装「已是最新」。
+            if (!force && cached != null && cached.releases.isNotEmpty()) {
                 return@withContext Outcome.Success(cached.releases.map { it.toRelease() })
             }
             Outcome.Error("$apiError；网页端点也失败：${(fromWeb as Outcome.Error).message}")
