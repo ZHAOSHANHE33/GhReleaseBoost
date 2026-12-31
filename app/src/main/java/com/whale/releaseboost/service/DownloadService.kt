@@ -27,6 +27,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** 一次下载完成的结果：文件 Uri（公共 MediaStore 或回退的 FileProvider）+ 名称 + 是否更新包。 */
@@ -123,17 +124,19 @@ class DownloadService : Service() {
                 when (result) {
                     is Outcome.Success -> {
                         // 发布到公共 Download/GhReleaseBoost，让系统文件管理器可见；失败则保留私有文件。
-                        val publicUri = PublicDownloads.publish(applicationContext, result.data, isUpdate)
-                        val targetUri: Uri
-                        if (publicUri != null) {
-                            result.data.delete()
-                            targetUri = publicUri
-                        } else {
-                            targetUri = FileProvider.getUriForFile(
-                                applicationContext,
-                                "${packageName}.fileprovider",
-                                result.data,
-                            )
+                        // 复制成品是磁盘 IO：放到 IO 线程，避免在主线程复制大文件卡住界面甚至 ANR。
+                        val targetUri: Uri = withContext(Dispatchers.IO) {
+                            val publicUri = PublicDownloads.publish(applicationContext, result.data, isUpdate)
+                            if (publicUri != null) {
+                                result.data.delete()
+                                publicUri
+                            } else {
+                                FileProvider.getUriForFile(
+                                    applicationContext,
+                                    "${packageName}.fileprovider",
+                                    result.data,
+                                )
+                            }
                         }
                         _finished.value = FinishedDownload(targetUri.toString(), name, isUpdate)
                         nm.notify(notifId, buildNotification(name, 100, 0, "下载完成 · 已存入 Download/${PublicDownloads.SUBDIR}", false))
@@ -147,6 +150,11 @@ class DownloadService : Service() {
                 // 用户取消：引擎在读取循环里检测到协程取消后抛出，清理临时分片。
                 parts[taskId]?.delete()
                 nm.notify(notifId, buildNotification(name, CANCELLED_PERCENT, 0, "已取消下载", false))
+            } catch (e: Exception) {
+                // 兜底：发布文件等非网络异常也要反馈给用户，不能把未捕获异常抛到主线程导致闪退。
+                val msg = e.message ?: e.javaClass.simpleName
+                _error.value = msg
+                nm.notify(notifId, buildNotification(name, -1, 0, "下载失败：$msg", false))
             } finally {
                 parts.remove(taskId)
                 jobs.remove(taskId)
@@ -309,6 +317,11 @@ class DownloadService : Service() {
 
         fun clearEvents() {
             _finished.value = null
+            _error.value = null
+        }
+
+        /** 只清掉失败事件，供界面弹完提示后调用，不影响完成事件。 */
+        fun clearError() {
             _error.value = null
         }
     }
