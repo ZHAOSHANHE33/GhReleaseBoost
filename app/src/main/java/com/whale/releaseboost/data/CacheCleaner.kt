@@ -1,6 +1,7 @@
 package com.whale.releaseboost.data
 
 import android.content.Context
+import com.whale.releaseboost.service.DownloadService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -12,14 +13,16 @@ object CacheCleaner {
     suspend fun clean(context: Context): Result = withContext(Dispatchers.IO) {
         var files = 0
         var bytes = 0L
+        // 有任务在下载时，.part 分片还在被写入，不能删。
+        val downloading = DownloadService.active.value
         // 私有目录下的 .part 残留和未发布成品；updates 目录整体可清（自更新用完即可）。
         for (dirName in listOf("downloads", "updates")) {
             val dir = File(context.filesDir, dirName)
             dir.listFiles()?.forEach { f ->
-                if (f.isFile) {
-                    bytes += f.length()
-                    if (f.delete()) files++
-                }
+                if (!f.isFile) return@forEach
+                if (downloading && f.name.endsWith(".part")) return@forEach
+                bytes += f.length()
+                if (f.delete()) files++
             }
         }
         // API 缓存也计入
