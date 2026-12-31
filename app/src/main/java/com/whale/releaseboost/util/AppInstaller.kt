@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import java.io.File
 
@@ -51,6 +52,21 @@ object AppInstaller {
         if (Build.VERSION.SDK_INT < 36) return false
         val nm = context.getSystemService(NotificationManager::class.java)
         return nm?.canPostPromotedNotifications() ?: false
+    }
+
+    /** 通知总开关（App 级通知是否被禁用）。关了的话前台通知本身都不显示，更不会有流体云。 */
+    fun notificationsEnabled(context: Context): Boolean =
+        NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+    /** 跳系统通知设置页。 */
+    fun openNotificationSettings(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
     }
 
     /** 跳转系统设置，让用户开启实时通知（Live Update）。 */
