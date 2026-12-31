@@ -190,6 +190,10 @@ private fun avatarBrush(key: String): Brush {
     return Brush.linearGradient(AvatarGradients[idx])
 }
 
+/** 高亮/推荐态用渐变底，普通态用中性底色；两分支类型不同（Brush / Color），不能直接写进 background(if ...)。 */
+private fun Modifier.tintBackground(colors: AppColors, gradient: Boolean): Modifier =
+    then(if (gradient) Modifier.background(colors.gradient) else Modifier.background(colors.well))
+
 @Composable
 fun MainScreen(vm: MainViewModel) {
     val ui by vm.ui.collectAsState()
@@ -1157,7 +1161,7 @@ private fun AssetRow(ra: RankedAsset, colors: AppColors, onDownload: (Asset) -> 
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         Box(
-            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (recommended) colors.gradient else colors.well),
+            Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).tintBackground(colors, recommended),
             contentAlignment = Alignment.Center,
         ) {
             if (asset.name.endsWith(".apk", true)) {
@@ -1204,7 +1208,7 @@ private fun AssetRow(ra: RankedAsset, colors: AppColors, onDownload: (Asset) -> 
         }
         Box(
             Modifier.size(38.dp).clip(RoundedCornerShape(14.dp))
-                .background(if (recommended) colors.gradient else colors.well)
+                .tintBackground(colors, recommended)
                 .clickable { onDownload(asset) },
             contentAlignment = Alignment.Center,
         ) {
@@ -1517,7 +1521,7 @@ private fun fileBadge(name: String): String? {
 private fun FileBadgeBox(name: String, colors: AppColors, highlight: Boolean) {
     val badge = fileBadge(name)
     Box(
-        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(if (highlight) colors.gradient else colors.well),
+        Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).tintBackground(colors, highlight),
         contentAlignment = Alignment.Center,
     ) {
         if (badge != null) {
