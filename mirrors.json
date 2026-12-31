@@ -1,38 +1,38 @@
 {
-  "version": 2,
-  "updatedAt": "2026-12-31T07:01:01Z",
+  "version": 3,
+  "updatedAt": "2026-12-31T07:05:46Z",
   "mirrors": [
     {
-      "label": "gh.39.al",
-      "prefix": "https://gh.39.al/"
+      "label": "github.880824.xyz",
+      "prefix": "https://github.880824.xyz/"
     },
     {
-      "label": "git.669966.xyz",
-      "prefix": "https://git.669966.xyz/"
+      "label": "git.951959483.xyz",
+      "prefix": "https://git.951959483.xyz/"
+    },
+    {
+      "label": "gh.monlor.com",
+      "prefix": "https://gh.monlor.com/"
     },
     {
       "label": "github.788787.xyz",
       "prefix": "https://github.788787.xyz/"
     },
     {
-      "label": "gh.catmak.name",
-      "prefix": "https://gh.catmak.name/"
+      "label": "git.820828.xyz",
+      "prefix": "https://git.820828.xyz/"
     },
     {
-      "label": "ghproxy.mirror.skybyte.me",
-      "prefix": "https://ghproxy.mirror.skybyte.me/"
+      "label": "github.ihnic.com",
+      "prefix": "https://github.ihnic.com/"
     },
     {
-      "label": "ggg.clwap.dpdns.org",
-      "prefix": "https://ggg.clwap.dpdns.org/"
+      "label": "gh.198962.xyz",
+      "prefix": "https://gh.198962.xyz/"
     },
     {
-      "label": "github.1ms.xx.kg",
-      "prefix": "https://github.1ms.xx.kg/"
-    },
-    {
-      "label": "github.tianrld.top",
-      "prefix": "https://github.tianrld.top/"
+      "label": "ghm.078465.xyz",
+      "prefix": "https://ghm.078465.xyz/"
     }
   ]
 }
