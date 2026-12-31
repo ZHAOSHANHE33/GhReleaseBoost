@@ -92,9 +92,11 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.navigation:navigation-compose:2.9.1")
 
-    // COUI-Kit：与财联社电报同款核心库配方（原生 CouiTheme + 悬浮底栏），
+    // COUI-Kit 17.0.3 正式版（Maven Central）：与财联社电报同款核心库配方（原生 CouiTheme + 悬浮底栏），
     // 不使用 coui-material3 适配层与 Coui.initialize（其在 ColorOS 17 上会导致启动闪退）。
-    implementation("io.github.itoseo:coui:0.0.1-alpha20")
+    // coui-icons 与核心库同版本：提供 ColorOS 风格的搜索/扫码/关闭/设置/删除等图标。
+    implementation("io.github.itoseo:coui:17.0.3")
+    implementation("io.github.itoseo:coui-icons:17.0.3")
 
     // 网络：OkHttp + kotlinx.serialization，独立客户端，不复用任何其它应用的拦截器。
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
