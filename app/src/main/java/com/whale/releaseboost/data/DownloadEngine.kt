@@ -33,8 +33,7 @@ class DownloadEngine(private val context: Context) {
         .readTimeout(6, TimeUnit.SECONDS)
         .build()
 
-    /** 镜像代理是社区服务，随时失效，顺序由实测决定，官方直连始终兜底。 */
-    var mirrors: List<Pair<String, String>> = DEFAULT_MIRRORS
+    // 镜像列表来自远程巡检下发（失败回退本地缓存 / APK 内置），顺序由每次下载实测决定。
 
     suspend fun download(
         url: String,
@@ -189,18 +188,25 @@ class DownloadEngine(private val context: Context) {
     }
 
     private fun buildSources(url: String): List<Source> {
+        val mirrors = MirrorRepository.currentMirrors(context)
         // 若传入的已经是镜像前缀链接，先还原成官方直连再展开，避免套娃。
         val official = mirrors.firstOrNull { (_, prefix) -> url.startsWith(prefix) }
             ?.let { (_, prefix) -> url.removePrefix(prefix) } ?: url
         return mirrors.map { (label, prefix) -> Source(label, prefix + official) } +
-            Source("GitHub 直连", official)
+            Source(MirrorRepository.DIRECT_LABEL, official)
     }
 
     private suspend fun rankSources(sources: List<Source>): List<Source> = coroutineScope {
-        val measured = sources.map { s -> async(Dispatchers.IO) { s to probe(s) } }.awaitAll()
+        // 10 分钟内探测失败的镜像不再重复测速（省掉每个 6 秒超时），但保留在队尾兜底。
+        val (blocked, active) = sources.partition { MirrorRepository.isDead(context, it.label) }
+        val measured = active.map { s -> async(Dispatchers.IO) { s to probe(s) } }.awaitAll()
+        measured.forEach { (source, speed) ->
+            if (speed > 0) MirrorRepository.clearDead(context, source.label)
+            else MirrorRepository.markDead(context, source.label)
+        }
         val alive = measured.filter { it.second > 0 }.sortedByDescending { it.second }.map { it.first }
         val dead = measured.filter { it.second <= 0 }.map { it.first }
-        alive + dead
+        alive + dead + blocked
     }
 
     /** 读 PROBE_BYTES 并折算成 B/s：只数字节会让慢源也读满窗口，排序失去区分度。 */
@@ -376,12 +382,5 @@ class DownloadEngine(private val context: Context) {
         private const val MIN_PROBE_BYTES = 8L * 1024
         private const val SPEED_WINDOW_MS = 8_000L
         private const val MIN_SPEED_BPS = 12L * 1024
-
-        val DEFAULT_MIRRORS = listOf(
-            "ghfast.top" to "https://ghfast.top/",
-            "ghproxy.net" to "https://ghproxy.net/",
-            "gh-proxy.com" to "https://gh-proxy.com/",
-            "moeyy.xyz" to "https://github.moeyy.xyz/",
-        )
     }
 }
