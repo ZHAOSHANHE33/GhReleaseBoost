@@ -10,6 +10,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.whale.releaseboost.MainActivity
 import com.whale.releaseboost.R
@@ -218,7 +219,7 @@ class DownloadService : Service() {
                 // 状态栏胶囊上的短文案（≤7 字符显示全文）
                 .setShortCriticalText("$percent%")
             // 关键：请求系统提升为 Live Update。platform Builder 用 extras 传这个布尔值。
-            builder.extras.putBoolean("android.requestPromotedOngoing", true)
+            builder.extras.putBoolean(NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING, true)
             return builder.build()
         }
 
