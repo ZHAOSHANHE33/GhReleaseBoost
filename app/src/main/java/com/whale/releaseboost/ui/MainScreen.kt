@@ -224,6 +224,7 @@ fun MainScreen(vm: MainViewModel) {
     val historyList by vm.history.collectAsState()
     val favorites by vm.favorites.collectAsState()
     val downloadTasks by DownloadService.tasks.collectAsState()
+    val downloadError by DownloadService.error.collectAsState()
     // 凝光卡片配色：跟随 CouiTheme 的深浅状态，与财联社 CouiPageDefaults.themeColors 一致。
     // themeColors 本身是 @Composable，必须在组合作用域直接调用（不能塞进 remember 的 lambda）。
     val couiDark = LocalCouiDarkTheme.current == true
@@ -231,7 +232,19 @@ fun MainScreen(vm: MainViewModel) {
     val colors = remember(couiDark, couiColors) { buildAppColors(couiDark, couiColors) }
 
     LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
-    LaunchedEffect(ui.error) { ui.error?.let { snackbar.showSnackbar(it) } }
+    LaunchedEffect(ui.error) {
+        ui.error?.let {
+            snackbar.showSnackbar(it)
+            // 弹完即清空：否则同样的错误第二次出现时 StateFlow 值没变，不会再弹提示。
+            vm.consumeError()
+        }
+    }
+    LaunchedEffect(downloadError) {
+        downloadError?.let {
+            snackbar.showSnackbar("下载失败：$it")
+            DownloadService.clearError()
+        }
+    }
     // 新一批 Release 到达时，默认展开最新版的资产，旧版本保持折叠。
     LaunchedEffect(ui.releases) {
         expandedTags = ui.releases.firstOrNull()?.let { setOf(it.tag) } ?: emptySet()
@@ -421,7 +434,7 @@ fun MainScreen(vm: MainViewModel) {
                                 if (text.isNullOrBlank()) {
                                     scope.launch { snackbar.showSnackbar("剪贴板里没有链接") }
                                 } else {
-                                    vm.onInputChange(text)
+                                    vm.onInputChange(extractGithubUrl(text))
                                     vm.loadReleases(force = false)
                                 }
                             },
@@ -435,7 +448,8 @@ fun MainScreen(vm: MainViewModel) {
                             tasks = downloadTasks,
                             onCancel = { confirmCancelTask = it },
                             onDownload = { asset, version ->
-                                val pair = parseRepoInput(ui.input)
+                                // 用列表实际加载的仓库，而不是可能被用户改过的输入框。
+                                val pair = parseRepoInput(ui.loadedRepo)
                                 vm.downloadAsset(
                                     asset,
                                     owner = pair?.first ?: "",
@@ -658,18 +672,23 @@ private fun DownloadTab(
             item(key = "empty") { EmptyState(colors) }
         } else {
             item(key = "repo") {
-                val pair = parseRepoInput(ui.input)
-                val fullName = pair?.let { "${it.first}/${it.second}" } ?: ui.input
-                val isFav = pair != null && favorites.any { it.owner.equals(pair.first, true) && it.repo.equals(pair.second, true) }
+                // 仓库名取实际加载结果（输入框可能已被编辑），避免头卡与列表对不上。
+                val fullName = ui.loadedRepo.ifBlank {
+                    parseRepoInput(ui.input)?.let { "${it.first}/${it.second}" } ?: ui.input
+                }
+                val repoParts = fullName.split("/")
+                val isFav = repoParts.size == 2 && favorites.any {
+                    it.owner.equals(repoParts[0], true) && it.repo.equals(repoParts[1], true)
+                }
                 val latest = ui.releases.firstOrNull()
                 RepoHeaderCard(
                     fullName = fullName,
-                    latestVersion = latest?.versionName.orEmpty(),
+                    latestVersion = if (ui.singleTag) "" else latest?.versionName.orEmpty(),
                     releaseCount = ui.releases.size,
                     isFavorite = isFav,
                     colors = colors,
                     onToggleFavorite = {
-                        pair?.let { onToggleFavorite(it.first, it.second, latest?.versionName.orEmpty()) }
+                        if (repoParts.size == 2) onToggleFavorite(repoParts[0], repoParts[1], latest?.versionName.orEmpty())
                     },
                     onRefresh = onRefresh,
                 )
@@ -691,7 +710,8 @@ private fun DownloadTab(
             itemsIndexed(visibleReleases, key = { _, r -> r.tag }) { index, release ->
                 ReleaseCard(
                     release = release,
-                    isLatest = index == 0,
+                    // 链接只筛了某个旧 tag 时，列表第一项不是最新版，不挂「最新」徽章。
+                    isLatest = index == 0 && !ui.singleTag,
                     expanded = release.tag in expandedTags,
                     colors = colors,
                     notesExpanded = release.tag in expandedNotesTags,
