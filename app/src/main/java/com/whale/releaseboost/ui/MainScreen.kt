@@ -29,31 +29,24 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.OpenInNew
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -79,13 +72,20 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.chip.Chip
+import com.itos.coui.dialog.LoadingDialog
+import com.itos.coui.effect.couiGlassPanel
+import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.CouiPageColors
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Group
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
+import com.itos.coui.progressbar.ProgressBar as CouiProgressBar
+import com.itos.coui.textfield.UnderlinedTextField
 import com.itos.coui.theme.LocalCouiDarkTheme
 import com.whale.releaseboost.MainViewModel
 import com.whale.releaseboost.data.Asset
@@ -272,6 +272,7 @@ fun MainScreen(vm: MainViewModel) {
             when (tab) {
                 Tab.DOWNLOAD -> DownloadTab(
                     vm = vm, ui = ui, expandedTag = expandedTag, colors = couiColors,
+                    backdrop = backdrop,
                     onExpand = { expandedTag = if (expandedTag == it) null else it },
                     expandedNotesTags = expandedNotesTags,
                     onToggleNotes = { tag ->
@@ -313,6 +314,7 @@ fun MainScreen(vm: MainViewModel) {
             items = navItems,
             selectedIndex = tab.ordinal,
             backdrop = backdrop,
+            showSelectionIndicator = true,
             onSelection = { i: Int -> tab = Tab.entries[i] },
         )
     }
@@ -324,6 +326,7 @@ private fun DownloadTab(
     ui: com.whale.releaseboost.MainUiState,
     expandedTag: String?,
     colors: CouiPageColors,
+    backdrop: CouiBackdrop,
     onExpand: (String) -> Unit,
     expandedNotesTags: Set<String>,
     onToggleNotes: (String) -> Unit,
@@ -335,7 +338,10 @@ private fun DownloadTab(
     onDownload: (Asset, String) -> Unit,
 ) {
     val context = LocalContext.current
+    val couiDark = LocalCouiDarkTheme.current == true
     val listState = rememberLazyListState()
+    // COUI 加载弹窗：查询 Release 时居中显示，替代卡片里的行内转圈。
+    LoadingDialog(visible = ui.loading, message = "正在查询 Release…")
     // 上滑接近底部时自动放行下一页，配合底部「加载更多」按钮，两条路都能加载旧版本。
     val nearEnd by remember {
         derivedStateOf {
@@ -360,21 +366,27 @@ private fun DownloadTab(
     ) {
         item {
             Spacer(Modifier.height(4.dp))
-            OutlinedTextField(
+            UnderlinedTextField(
+                modifier = Modifier.fillMaxWidth(),
                 value = ui.input,
                 onValueChange = vm::onInputChange,
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("GitHub 仓库或 Release 链接") },
-                placeholder = { Text("github.com/owner/repo 或 releases/tag/v1.0") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
+                title = "GitHub 仓库或 Release 链接",
+                placeholder = "github.com/owner/repo 或 releases/tag/v1.0",
+                minLines = 1,
+                maxLines = 1,
+                clearable = true,
+                clearContentDescription = "清空链接",
+                leading = {
+                    Icon(CouiIcons.Outlined.Search, contentDescription = null, tint = colors.summary, modifier = Modifier.size(20.dp))
+                },
+                trailing = {
                     Row {
-                        IconButton(onClick = onScan) { Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码填入链接") }
-                        if (ui.input.isNotEmpty()) {
-                            IconButton(onClick = { vm.onInputChange("") }) { Icon(Icons.Default.Close, contentDescription = "清空链接") }
+                        IconButton(onClick = onScan) {
+                            Icon(CouiIcons.Outlined.Scan, contentDescription = "扫码填入链接", tint = colors.summary, modifier = Modifier.size(20.dp))
                         }
-                        IconButton(onClick = onPaste) { Icon(Icons.Default.ContentPaste, contentDescription = "粘贴") }
+                        IconButton(onClick = onPaste) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = "粘贴", tint = colors.summary, modifier = Modifier.size(20.dp))
+                        }
                     }
                 },
             )
@@ -393,17 +405,15 @@ private fun DownloadTab(
                 }
             }
             if (ui.loading) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(8.dp))
-                    Text("正在查询…")
-                }
+                Text("正在查询…", style = MaterialTheme.typography.bodySmall, color = colors.summary)
             }
             if (ui.querySource.isNotBlank() && !ui.loading) {
                 Text(ui.querySource, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             tasks.forEach { task ->
                 val progress = task.progress
-                Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
+                // 下载任务卡改用 COUI 玻璃面板，浮在正文背景源之上。
+                Box(Modifier.fillMaxWidth().couiGlassPanel(backdrop = backdrop)) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -414,10 +424,15 @@ private fun DownloadTab(
                             }
                             // 取消按钮：小 x，点击后由上层弹二次确认。
                             IconButton(onClick = { onCancel(task) }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "取消下载", tint = colors.summary, modifier = Modifier.size(18.dp))
+                                Icon(CouiIcons.Filled.Close, contentDescription = "取消下载", tint = colors.summary, modifier = Modifier.size(18.dp))
                             }
                         }
-                        LinearProgressIndicator(progress = { progress.percent.coerceIn(0, 100) / 100f }, modifier = Modifier.fillMaxWidth())
+                        CouiProgressBar(
+                            modifier = Modifier.fillMaxWidth().height(24.dp),
+                            progress = progress.percent.coerceIn(0, 100) / 100f,
+                            playing = progress.percent < 100,
+                            showConicLight = couiDark,
+                        )
                         Text(
                             buildString {
                                 append("来源：${progress.source}")
@@ -523,9 +538,9 @@ private fun FavoriteTab(
                 Column {
                     ToolRow("下载管理 · 打开/安装已下载文件", Icons.Default.FolderOpen, colors) { onDownloads() }
                     HorizontalDivider(color = colors.divider)
-                    ToolRow("校验 Token · 查看可访问仓库", Icons.Default.Settings, colors) { onTokenCheck() }
+                    ToolRow("校验 Token · 查看可访问仓库", CouiIcons.Outlined.Setting, colors) { onTokenCheck() }
                     HorizontalDivider(color = colors.divider)
-                    ToolRow("清空缓存（${cache.first} 项 · ${Formatter.formatShortFileSize(context, cache.second)}）", Icons.Default.Delete, colors) {
+                    ToolRow("清空缓存（${cache.first} 项 · ${Formatter.formatShortFileSize(context, cache.second)}）", CouiIcons.Outlined.Delete, colors) {
                         scope.launch {
                             val r = vm.clearCache()
                             snackbar.showSnackbar("已清理 ${r.files} 个临时文件")
@@ -534,7 +549,7 @@ private fun FavoriteTab(
                     HorizontalDivider(color = colors.divider)
                     ToolRow("检查更新", Icons.Default.Refresh, colors) { vm.checkSelfUpdate() }
                     HorizontalDivider(color = colors.divider)
-                    ToolRow("设置 · Token/主题/通知", Icons.Default.Settings, colors) { onSettings() }
+                    ToolRow("设置 · Token/主题/通知", CouiIcons.Outlined.Setting, colors) { onSettings() }
                 }
             }
         }
@@ -694,9 +709,9 @@ private fun AssetRow(ra: RankedAsset, colors: CouiPageColors, onDownload: (Asset
                         modifier = Modifier.weight(1f),
                     )
                     when (ra.tag) {
-                        AssetTag.RECOMMENDED -> TagBadge("推荐本机", colors.accent, colors.card)
-                        AssetTag.UNIVERSAL -> TagBadge("通用", colors.summary.copy(alpha = 0.25f), colors.title)
-                        AssetTag.NON_APK -> TagBadge("非安装包", colors.summary.copy(alpha = 0.18f), colors.summary)
+                        AssetTag.RECOMMENDED -> TagBadge("推荐本机", colors, colors.accent)
+                        AssetTag.UNIVERSAL -> TagBadge("通用", colors)
+                        AssetTag.NON_APK -> TagBadge("非安装包", colors)
                         else -> Unit
                     }
                 }
@@ -715,9 +730,11 @@ private fun AssetRow(ra: RankedAsset, colors: CouiPageColors, onDownload: (Asset
 }
 
 @Composable
-private fun TagBadge(text: String, bg: androidx.compose.ui.graphics.Color, fg: androidx.compose.ui.graphics.Color) {
-    Text(text, style = MaterialTheme.typography.labelSmall, color = fg,
-        modifier = Modifier.background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+private fun TagBadge(text: String, colors: CouiPageColors, fg: androidx.compose.ui.graphics.Color = colors.title) {
+    // COUI Chip 作为静态标签使用：关闭交互只保留胶囊外观与文字。
+    Chip(onClick = {}, enabled = false) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = fg)
+    }
 }
 
 @Composable
@@ -763,7 +780,7 @@ private fun DownloadsDialog(vm: MainViewModel, files: List<PublicDownload>, onDi
                                         else AppInstaller.installUri(context, item.uri)
                                     } else AppInstaller.openUri(context, item.uri)
                                 }) { Icon(Icons.Default.OpenInNew, contentDescription = "打开/安装") }
-                                IconButton(onClick = { if (vm.deleteDownload(item)) onMessage("已删除 ${item.name}") }) { Icon(Icons.Default.Delete, contentDescription = "删除") }
+                                IconButton(onClick = { if (vm.deleteDownload(item)) onMessage("已删除 ${item.name}") }) { Icon(CouiIcons.Outlined.Delete, contentDescription = "删除") }
                             }
                         }
                     }
@@ -785,6 +802,7 @@ private fun TokenCheckDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     LaunchedEffect(Unit) { vm.verifyToken() }
+    LoadingDialog(visible = state.checking, message = "正在校验 Token…")
 
     fun copy(text: String, label: String) {
         clipboard.setText(AnnotatedString(text))
@@ -804,9 +822,7 @@ private fun TokenCheckDialog(
         text = {
             Column(Modifier.fillMaxWidth().sizeIn(maxHeight = 480.dp)) {
                 when {
-                    state.checking -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(Modifier.padding(8.dp)); Text("正在校验…")
-                    }
+                    state.checking -> Text("正在校验…", style = MaterialTheme.typography.bodyMedium)
                     state.error != null -> Text(state.error!!, color = MaterialTheme.colorScheme.error)
                     else -> {
                         Text("已登录：${state.login}", style = MaterialTheme.typography.titleSmall)
@@ -887,11 +903,15 @@ private fun SettingsDialog(vm: MainViewModel, onDismiss: () -> Unit) {
         title = { Text("设置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                OutlinedTextField(
-                    value = token, onValueChange = { token = it },
-                    label = { Text("GitHub Token（可选）") },
-                    placeholder = { Text("提高 API 额度 / 下载私有仓库") },
-                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                UnderlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = token,
+                    onValueChange = { token = it },
+                    title = "GitHub Token（可选）",
+                    placeholder = "提高 API 额度 / 下载私有仓库",
+                    minLines = 1,
+                    maxLines = 1,
+                    clearable = true,
                 )
                 Text("仅保存在本机。私有仓库请用细粒度 Token（Contents 只读、指定仓库）；私有附件走鉴权直连，不经过镜像加速。", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("外观", style = MaterialTheme.typography.labelLarge)
