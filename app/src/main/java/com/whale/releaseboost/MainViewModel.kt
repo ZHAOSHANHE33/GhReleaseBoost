@@ -9,6 +9,7 @@ import com.whale.releaseboost.data.CacheCleaner
 import com.whale.releaseboost.data.DownloadEngine
 import com.whale.releaseboost.data.FavoriteRepo
 import com.whale.releaseboost.data.HistoryEntry
+import com.whale.releaseboost.data.MirrorRepository
 import com.whale.releaseboost.data.Outcome
 import com.whale.releaseboost.data.PublicDownload
 import com.whale.releaseboost.data.PublicDownloads
@@ -306,6 +307,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     // 放在最后：确保所有 StateFlow 属性都已初始化后再启动协程。
     init {
         refreshCacheInfo()
+        // 异步刷新远程镜像列表（6 小时内只拉一次；失败静默沿用缓存/内置列表）。
+        viewModelScope.launch { runCatching { MirrorRepository.refreshIfStale(ctx) } }
         // 老用户升级 / App 重启后，若存有 Token 则静默重建私有仓库白名单。
         if (repo.token.isNotBlank()) {
             viewModelScope.launch {
