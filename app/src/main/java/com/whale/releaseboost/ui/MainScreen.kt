@@ -1842,6 +1842,13 @@ private fun SettingRow(
     }
 }
 
+/** Token 页仓库列表的筛选维度。 */
+private enum class RepoFilter(val label: String) {
+    ALL("全部"),
+    PRIVATE("私有"),
+    PUBLIC("公开"),
+}
+
 @Composable
 private fun TokenScreen(
     vm: MainViewModel,
@@ -1854,9 +1861,24 @@ private fun TokenScreen(
     var token by remember { mutableStateOf(vm.token) }
     // 当前打开操作对话框的仓库；null 表示未打开。
     var actionRepo by remember { mutableStateOf<TokenRepo?>(null) }
+    var repoFilter by remember { mutableStateOf(RepoFilter.ALL) }
+    var repoQuery by remember { mutableStateOf("") }
+    var showPrivateHelp by remember { mutableStateOf(false) }
     val wideScreen = LocalConfiguration.current.screenWidthDp >= 600
     LaunchedEffect(Unit) { vm.verifyToken() }
     LoadingDialog(visible = state.checking, message = "正在校验 Token…")
+
+    val filteredRepos = remember(state.repos, repoFilter, repoQuery) {
+        val q = repoQuery.trim()
+        state.repos.filter { r ->
+            val matchFilter = when (repoFilter) {
+                RepoFilter.ALL -> true
+                RepoFilter.PRIVATE -> r.private
+                RepoFilter.PUBLIC -> !r.private
+            }
+            matchFilter && (q.isEmpty() || r.fullName.contains(q, ignoreCase = true))
+        }
+    }
 
     fun copy(text: String, label: String) {
         clipboard.setText(AnnotatedString(text))
@@ -1919,14 +1941,33 @@ private fun TokenScreen(
                                 else -> "细粒度 Token 或权限未公开"
                             }
                             Text("权限范围：$scopeHint", fontSize = 12.sp, color = if (hasFullRepo) colors.accent else colors.summary)
-                            Text(
-                                "看不到私有仓库？Classic Token 需勾选 repo；细粒度 Token 需把该私有仓库加入 Repository access 并给 Contents 只读。",
-                                fontSize = 11.5.sp, color = colors.summary, lineHeight = 17.sp,
-                            )
-                            Row(
+                            Column {
+                                Row(
+                                    Modifier.clip(RoundedCornerShape(10.dp))
+                                        .clickable { showPrivateHelp = !showPrivateHelp }
+                                        .padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text("看不到私有仓库？", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.accent)
+                                    Icon(
+                                        if (showPrivateHelp) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = if (showPrivateHelp) "收起说明" else "展开说明",
+                                        tint = colors.accent,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                if (showPrivateHelp) {
+                                    Text(
+                                        "Classic Token 需勾选 repo；细粒度 Token 需把该私有仓库加入 Repository access 并给 Contents 只读。",
+                                        fontSize = 11.5.sp, color = colors.summary, lineHeight = 17.sp,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                            Column(
                                 Modifier.fillMaxWidth().padding(top = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text("可访问仓库（${state.repos.size}）", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.summary)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1946,30 +1987,72 @@ private fun TokenScreen(
             item(key = "repos-card") {
                 AppCard(colors) {
                     Column(Modifier.fillMaxWidth()) {
-                        state.repos.forEachIndexed { i, r ->
-                            if (i > 0) HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 12.dp))
-                            Row(
-                                Modifier.fillMaxWidth().clickable { actionRepo = r }
-                                    .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        Column(
+                            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SegmentedControl(
+                                modifier = Modifier.fillMaxWidth(),
+                                labels = RepoFilter.entries.map { it.label },
+                                selectedIndex = repoFilter.ordinal,
+                                onSelected = { repoFilter = RepoFilter.entries[it] },
+                                dark = colors.dark,
+                                small = true,
+                            )
+                            UnderlinedTextField(
+                                modifier = Modifier.fillMaxWidth(),
+                                value = repoQuery,
+                                onValueChange = { repoQuery = it },
+                                title = "搜索仓库",
+                                placeholder = "按仓库名筛选",
+                                minLines = 1,
+                                maxLines = 1,
+                                clearable = true,
+                                clearContentDescription = "清空搜索",
+                                contentPadding = PaddingValues(top = 8.dp, bottom = 9.dp),
+                            )
+                        }
+                        HorizontalDivider(color = colors.divider)
+                        if (filteredRepos.isEmpty()) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                RepoAvatar(r.fullName, colors, size = 36.dp, radius = 12.dp)
-                                Row(
-                                    Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                ) {
-                                    Text(
-                                        r.fullName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.title,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    if (r.private) Pill("私有", colors.warnSoft, colors.warn)
+                                Text("没有匹配的仓库", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.title)
+                                Text("换个关键词，或切换筛选条件", fontSize = 11.5.sp, color = colors.summary)
+                                Spacer(Modifier.height(2.dp))
+                                PillButton("清除筛选", colors) {
+                                    repoFilter = RepoFilter.ALL
+                                    repoQuery = ""
                                 }
-                                Icon(
-                                    Icons.Default.KeyboardArrowRight, contentDescription = null,
-                                    tint = colors.faint, modifier = Modifier.size(18.dp),
-                                )
+                            }
+                        } else {
+                            filteredRepos.forEachIndexed { i, r ->
+                                if (i > 0) HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 12.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { actionRepo = r }
+                                        .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    RepoAvatar(r.fullName, colors, size = 36.dp, radius = 12.dp)
+                                    Row(
+                                        Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            r.fullName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.title,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                        )
+                                        if (r.private) Pill("私有", colors.warnSoft, colors.warn)
+                                    }
+                                    Icon(
+                                        Icons.Default.KeyboardArrowRight, contentDescription = null,
+                                        tint = colors.faint, modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
