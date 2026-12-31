@@ -11,7 +11,8 @@ class SelfUpdater(private val context: Context) {
 
     suspend fun checkLatest(): Outcome<Pair<Release, Asset>?> {
         val (owner, name) = parts ?: return Outcome.Error("自更新仓库未配置")
-        return when (val result = repo.releases(owner, name)) {
+        // 用户主动点「检查更新」时必须跳过 10 分钟缓存，强制走网络拿最新版本。
+        return when (val result = repo.releases(owner, name, force = true)) {
             is Outcome.Error -> Outcome.Error(result.message)
             is Outcome.Success -> {
                 val latest = result.data.firstOrNull { !it.prerelease }
