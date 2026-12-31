@@ -51,7 +51,8 @@ class RepoStore(private val context: Context) {
         val current = favorites().toMutableList()
         val idx = current.indexOfFirst { it.owner.equals(owner, true) && it.repo.equals(repo, true) }
         if (idx >= 0) current.removeAt(idx)
-        else current.add(0, FavoriteRepo(owner, repo, lastVersion, System.currentTimeMillis()))
+        // 刚收藏还没查过更新：lastCheck 保持 0，卡片显示「待检查」而不是「暂无版本」。
+        else current.add(0, FavoriteRepo(owner, repo, lastVersion))
         prefs.edit().putString("favorites", json.encodeToString(current)).apply()
         return idx < 0
     }
@@ -71,7 +72,7 @@ class RepoStore(private val context: Context) {
         prefs.edit().putString("favorites", json.encodeToString(current)).apply()
     }
 
-    /** 下载了收藏仓库的某个版本：更新「上次下载」版本；若下到的正是最新版，清掉「有新版本」标记。 */
+    /** 下载了收藏仓库的某个版本：更新「上次下载」；已同步到最新时把 latestVersion 对齐，避免显示「暂无版本」。 */
     fun markFavoriteDownloaded(owner: String, repo: String, version: String) {
         val v = version.removePrefix("v").removePrefix("V")
         if (v.isBlank()) return
@@ -79,7 +80,7 @@ class RepoStore(private val context: Context) {
             if (it.owner.equals(owner, true) && it.repo.equals(repo, true))
                 it.copy(
                     lastVersion = v,
-                    latestVersion = if (it.latestVersion == v) "" else it.latestVersion,
+                    latestVersion = if (it.latestVersion.isBlank() || it.latestVersion == v) v else it.latestVersion,
                     lastCheck = System.currentTimeMillis(),
                 )
             else it
