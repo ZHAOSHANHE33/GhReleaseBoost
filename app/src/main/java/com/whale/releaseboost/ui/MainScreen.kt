@@ -60,6 +60,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,18 +73,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.itos.coui.backdrop.CouiBackdrop
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.chip.Chip
 import com.itos.coui.dialog.LoadingDialog
-import com.itos.coui.effect.couiGlassPanel
 import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.CouiPageColors
 import com.itos.coui.layout.CouiPageDefaults
 import com.itos.coui.layout.Group
 import com.itos.coui.navigation.CouiNavigationItem
 import com.itos.coui.navigation.NavigationBar as CouiNavigationBar
+import com.itos.coui.progressbar.CouiConicProgressRenderer
 import com.itos.coui.progressbar.ProgressBar as CouiProgressBar
 import com.itos.coui.textfield.UnderlinedTextField
 import com.itos.coui.theme.LocalCouiDarkTheme
@@ -272,7 +272,6 @@ fun MainScreen(vm: MainViewModel) {
             when (tab) {
                 Tab.DOWNLOAD -> DownloadTab(
                     vm = vm, ui = ui, expandedTag = expandedTag, colors = couiColors,
-                    backdrop = backdrop,
                     onExpand = { expandedTag = if (expandedTag == it) null else it },
                     expandedNotesTags = expandedNotesTags,
                     onToggleNotes = { tag ->
@@ -326,7 +325,6 @@ private fun DownloadTab(
     ui: com.whale.releaseboost.MainUiState,
     expandedTag: String?,
     colors: CouiPageColors,
-    backdrop: CouiBackdrop,
     onExpand: (String) -> Unit,
     expandedNotesTags: Set<String>,
     onToggleNotes: (String) -> Unit,
@@ -337,8 +335,6 @@ private fun DownloadTab(
     onCancel: (DownloadTaskInfo) -> Unit,
     onDownload: (Asset, String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val couiDark = LocalCouiDarkTheme.current == true
     val listState = rememberLazyListState()
     // COUI 加载弹窗：查询 Release 时居中显示，替代卡片里的行内转圈。
     LoadingDialog(visible = ui.loading, message = "正在查询 Release…")
@@ -411,37 +407,8 @@ private fun DownloadTab(
                 Text(ui.querySource, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             tasks.forEach { task ->
-                val progress = task.progress
-                // 下载任务卡改用 COUI 玻璃面板，浮在正文背景源之上。
-                Box(Modifier.fillMaxWidth().couiGlassPanel(backdrop = backdrop)) {
-                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("${task.name} · ${progress.percent}%", style = MaterialTheme.typography.titleSmall, color = colors.title, maxLines = 1)
-                            }
-                            if (progress.bytesPerSecond > 0) {
-                                Text("${progress.bytesPerSecond / 1024} KB/s", style = MaterialTheme.typography.bodySmall, color = colors.summary)
-                            }
-                            // 取消按钮：小 x，点击后由上层弹二次确认。
-                            IconButton(onClick = { onCancel(task) }, modifier = Modifier.size(32.dp)) {
-                                Icon(CouiIcons.Filled.Close, contentDescription = "取消下载", tint = colors.summary, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                        CouiProgressBar(
-                            modifier = Modifier.fillMaxWidth().height(24.dp),
-                            progress = progress.percent.coerceIn(0, 100) / 100f,
-                            playing = progress.percent < 100,
-                            showConicLight = couiDark,
-                        )
-                        Text(
-                            buildString {
-                                append("来源：${progress.source}")
-                                if (progress.resumed) append(" · 断点续传")
-                                if (progress.totalBytes > 0) append(" · ${Formatter.formatShortFileSize(context, progress.downloadedBytes)}/${Formatter.formatShortFileSize(context, progress.totalBytes)}")
-                            },
-                            style = MaterialTheme.typography.bodySmall, color = colors.summary,
-                        )
-                    }
+                key(task.id) {
+                    DownloadTaskCard(task = task, colors = colors, onCancel = onCancel)
                 }
             }
         }
@@ -466,6 +433,56 @@ private fun DownloadTab(
                     Text("加载更多版本（还有 ${ui.releases.size - ui.visibleCount} 个）")
                 }
             }
+        }
+    }
+}
+
+/**
+ * 单个下载任务卡。容器用 COUI Group 卡片而不用 couiGlassPanel：
+ * 玻璃面板要求采样源不包含面板自身，而任务卡位于页面背景源（Scaffold content + couiBackdrop）内部，
+ * 面板嵌在源里会在绘制时反向采样正在录制的图层导致闪退。
+ * 进度条保留 COUI 锥光 ProgressBar，并用 runCatching 兜底着色器编译失败。
+ */
+@Composable
+private fun DownloadTaskCard(
+    task: DownloadTaskInfo,
+    colors: CouiPageColors,
+    onCancel: (DownloadTaskInfo) -> Unit,
+) {
+    val context = LocalContext.current
+    val progress = task.progress
+    val couiDark = LocalCouiDarkTheme.current == true
+    // 锥光着色器在个别设备上可能编译失败：失败就退回普通进度条，不让整个 App 崩掉。
+    val coneRenderer = remember { runCatching { CouiConicProgressRenderer() } }
+    Group(colors = colors, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("${task.name} · ${progress.percent}%", style = MaterialTheme.typography.titleSmall, color = colors.title, maxLines = 1)
+                }
+                if (progress.bytesPerSecond > 0) {
+                    Text("${progress.bytesPerSecond / 1024} KB/s", style = MaterialTheme.typography.bodySmall, color = colors.summary)
+                }
+                // 取消按钮：小 x，点击后由上层弹二次确认。
+                IconButton(onClick = { onCancel(task) }, modifier = Modifier.size(32.dp)) {
+                    Icon(CouiIcons.Filled.Close, contentDescription = "取消下载", tint = colors.summary, modifier = Modifier.size(18.dp))
+                }
+            }
+            CouiProgressBar(
+                modifier = Modifier.fillMaxWidth().height(24.dp),
+                progress = progress.percent.coerceIn(0, 100) / 100f,
+                playing = progress.percent < 100,
+                showConicLight = couiDark && coneRenderer.isSuccess,
+                renderer = coneRenderer.getOrNull(),
+            )
+            Text(
+                buildString {
+                    append("来源：${progress.source}")
+                    if (progress.resumed) append(" · 断点续传")
+                    if (progress.totalBytes > 0) append(" · ${Formatter.formatShortFileSize(context, progress.downloadedBytes)}/${Formatter.formatShortFileSize(context, progress.totalBytes)}")
+                },
+                style = MaterialTheme.typography.bodySmall, color = colors.summary,
+            )
         }
     }
 }
