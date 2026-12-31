@@ -2,6 +2,15 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.2.1] — 2026-12-31
+
+修复点下载闪退。
+
+### 修复
+- **点下载闪退**：v2.2.0 把下载任务卡换成了 `couiGlassPanel` 玻璃面板，但任务卡位于页面背景源（Scaffold content + `couiBackdrop`）内部——COUI 要求采样源不得包含面板自身，面板在源内绘制时会反向采样正在录制的图层导致崩溃。任务卡改回 COUI `Group` 卡片（样式与 v2.1.x 一致），玻璃面板移除
+- **锥光进度条兜底**：`CouiConicProgressRenderer` 构造用 `runCatching` 包裹，个别设备锥光着色器编译失败时自动退回不开启锥光的普通进度条，不再崩溃
+- 任务卡按 `task.id` 加 `key`，多任务并发时状态槽位不再串位
+
 ## [v2.2.0] — 2026-12-31
 
 COUI 17.0.3 升级 + 远程镜像池 + 死源拉黑。
@@ -205,6 +214,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.2.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.1
 [v2.2.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.0
 [v2.1.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.4
 [v2.1.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.3
