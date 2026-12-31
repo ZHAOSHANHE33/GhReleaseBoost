@@ -67,33 +67,36 @@ fun QrScanner(
                 }
                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                 providerFuture.addListener({
-                    val provider = providerFuture.get()
-                    val preview = Preview.Builder().build().also { p ->
-                        p.setSurfaceProvider(previewView.surfaceProvider)
-                    }
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .build()
-                    analysis.setAnalyzer(executor) { image ->
-                        if (handled.get()) {
-                            image.close()
-                            return@setAnalyzer
+                    // 相机被占用/无可用摄像头时绑定会抛异常，兜底避免直接闪退；用户仍可手动关闭。
+                    runCatching {
+                        val provider = providerFuture.get()
+                        val preview = Preview.Builder().build().also { p ->
+                            p.setSurfaceProvider(previewView.surfaceProvider)
                         }
-                        val text = decodeQr(image)
-                        image.close()
-                        if (text != null && handled.compareAndSet(false, true)) {
-                            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                                onResult(text)
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .build()
+                        analysis.setAnalyzer(executor) { image ->
+                            if (handled.get()) {
+                                image.close()
+                                return@setAnalyzer
+                            }
+                            val text = decodeQr(image)
+                            image.close()
+                            if (text != null && handled.compareAndSet(false, true)) {
+                                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                                    onResult(text)
+                                }
                             }
                         }
+                        provider.unbindAll()
+                        provider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            analysis,
+                        )
                     }
-                    provider.unbindAll()
-                    provider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        analysis,
-                    )
                 }, ContextCompat.getMainExecutor(ctx))
                 previewView
             },
