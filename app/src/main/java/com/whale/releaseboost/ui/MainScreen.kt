@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ExpandLess
@@ -82,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
@@ -98,6 +98,10 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.itos.coui.backdrop.couiBackdrop
 import com.itos.coui.backdrop.rememberCouiBackdrop
+import com.itos.coui.dialog.CouiDialogAction
+import com.itos.coui.dialog.CouiDialogActionStyle
+import com.itos.coui.dialog.CouiDialogPlacement
+import com.itos.coui.dialog.Dialog as CouiDialog
 import com.itos.coui.dialog.LoadingDialog
 import com.itos.coui.icons.CouiIcons
 import com.itos.coui.layout.CouiPageColors
@@ -121,6 +125,7 @@ import com.whale.releaseboost.data.HistoryEntry
 import com.whale.releaseboost.data.PublicDownload
 import com.whale.releaseboost.data.RankedAsset
 import com.whale.releaseboost.data.Release
+import com.whale.releaseboost.data.RepoStore.TokenRepo
 import com.whale.releaseboost.data.extractGithubUrl
 import com.whale.releaseboost.data.parseRepoInput
 import com.whale.releaseboost.service.DownloadService
@@ -403,6 +408,14 @@ fun MainScreen(vm: MainViewModel) {
                             vm = vm,
                             colors = colors,
                             onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                            onAutoFill = { fullName ->
+                                // 从 Token 子页一步回到下载页：填好链接并立即查询，不再跳出 App。
+                                vm.onInputChange("https://github.com/$fullName")
+                                settingsSub = false
+                                settingsOpen = false
+                                tab = Tab.DOWNLOAD
+                                vm.loadReleases(force = false)
+                            },
                         )
                     } else {
                         SettingsScreen(
@@ -1834,25 +1847,20 @@ private fun TokenScreen(
     vm: MainViewModel,
     colors: AppColors,
     onMessage: (String) -> Unit,
+    onAutoFill: (String) -> Unit,
 ) {
     val state by vm.tokenCheck.collectAsState()
-    val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     var token by remember { mutableStateOf(vm.token) }
+    // 当前打开操作对话框的仓库；null 表示未打开。
+    var actionRepo by remember { mutableStateOf<TokenRepo?>(null) }
+    val wideScreen = LocalConfiguration.current.screenWidthDp >= 600
     LaunchedEffect(Unit) { vm.verifyToken() }
     LoadingDialog(visible = state.checking, message = "正在校验 Token…")
 
     fun copy(text: String, label: String) {
         clipboard.setText(AnnotatedString(text))
         onMessage("已复制$label")
-    }
-    fun openReleases(fullName: String, isPrivate: Boolean) {
-        val url = "https://github.com/$fullName/releases"
-        val opened = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
-        when {
-            !opened -> onMessage("无法打开浏览器，请手动访问 $url")
-            isPrivate -> onMessage("私有仓库请在浏览器登录同一账号后查看")
-        }
     }
 
     LazyColumn(
@@ -1941,32 +1949,126 @@ private fun TokenScreen(
                         state.repos.forEachIndexed { i, r ->
                             if (i > 0) HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 12.dp))
                             Row(
-                                Modifier.fillMaxWidth().clickable { openReleases(r.fullName, r.private) }
-                                    .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                Modifier.fillMaxWidth().clickable { actionRepo = r }
+                                    .padding(start = 14.dp, end = 10.dp, top = 11.dp, bottom = 11.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Column(Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(
-                                            r.fullName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.title,
-                                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        if (r.private) Pill("私有", colors.warnSoft, colors.warn)
-                                    }
-                                    Spacer(Modifier.height(2.dp))
-                                    Text("点按打开 Releases", fontSize = 11.sp, color = colors.faint)
+                                RepoAvatar(r.fullName, colors, size = 36.dp, radius = 12.dp)
+                                Row(
+                                    Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        r.fullName, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.title,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (r.private) Pill("私有", colors.warnSoft, colors.warn)
                                 }
-                                CircleIconButton(
-                                    icon = Icons.Default.ContentCopy, contentDescription = "复制 ${r.fullName}", colors = colors,
-                                    size = 30.dp, bg = Color.Transparent, tint = colors.summary, iconSize = 16.dp,
-                                    onClick = { copy(r.fullName, "仓库名") },
+                                Icon(
+                                    Icons.Default.KeyboardArrowRight, contentDescription = null,
+                                    tint = colors.faint, modifier = Modifier.size(18.dp),
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+    }
+
+    actionRepo?.let { r ->
+        RepoActionDialog(
+            repo = r,
+            colors = colors,
+            wideScreen = wideScreen,
+            onDismiss = { actionRepo = null },
+            onCopy = {
+                actionRepo = null
+                copy("https://github.com/${r.fullName}", "仓库链接")
+            },
+            onAutoFill = {
+                actionRepo = null
+                onAutoFill(r.fullName)
+                onMessage("已填入 ${r.fullName}，正在查询 Release")
+            },
+        )
+    }
+}
+
+/**
+ * 仓库操作对话框：用 COUI 库自带 Dialog（45dp 圆角、手机贴底/大屏居中、双按钮横排）。
+ * 右上角 X 关闭，左「复制」拷贝仓库链接，右「自动填写」把链接带入下载页并立即查询 Release。
+ */
+@Composable
+private fun RepoActionDialog(
+    repo: TokenRepo,
+    colors: AppColors,
+    wideScreen: Boolean,
+    onDismiss: () -> Unit,
+    onCopy: () -> Unit,
+    onAutoFill: () -> Unit,
+) {
+    CouiDialog(
+        onDismissRequest = onDismiss,
+        dark = colors.dark,
+        placement = if (wideScreen) CouiDialogPlacement.Center else CouiDialogPlacement.Bottom,
+        confirmAction = CouiDialogAction(
+            text = "自动填写",
+            onClick = onAutoFill,
+            style = CouiDialogActionStyle.Primary,
+        ),
+        dismissAction = CouiDialogAction(text = "复制", onClick = onCopy),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                RepoAvatar(repo.fullName, colors, size = 44.dp, radius = 15.dp)
+                Column(Modifier.weight(1f).padding(top = 1.dp)) {
+                    Text(
+                        repo.fullName, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.title,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis, lineHeight = 21.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (repo.private) Pill("私有仓库", colors.warnSoft, colors.warn)
+                        else Pill("公开仓库", colors.okSoft, colors.ok)
+                        Text(
+                            if (repo.private) "仅 Token 账号可见" else "支持多源加速",
+                            fontSize = 11.sp, color = colors.faint, maxLines = 1,
+                        )
+                    }
+                }
+                CircleIconButton(
+                    icon = CouiIcons.Filled.Close,
+                    contentDescription = "关闭",
+                    colors = colors,
+                    size = 32.dp,
+                    bg = colors.well,
+                    tint = colors.summary,
+                    iconSize = 14.dp,
+                    onClick = onDismiss,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.well)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text("仓库链接", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = colors.faint, letterSpacing = 0.4.sp)
+                Text(
+                    "github.com/${repo.fullName}", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.title,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "「自动填写」会把链接带到下载页并立即查询 Release 资产；「复制」则保留链接方便分享。",
+                fontSize = 12.sp, color = colors.summary, lineHeight = 18.sp,
+            )
         }
     }
 }
