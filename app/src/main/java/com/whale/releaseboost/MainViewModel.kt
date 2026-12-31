@@ -201,6 +201,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** 只保存 Token（清掉旧的私有仓库白名单），由调用方随后用 verifyToken 刷新账号与仓库状态。 */
+    fun saveToken(value: String) {
+        val v = value.trim()
+        if (v != repo.token) store.clearPrivateRepos()
+        repo.token = v
+    }
+
     fun onInputChange(s: String) { _ui.value = _ui.value.copy(input = s) }
 
     fun consumeToast() { _ui.value = _ui.value.copy(toast = null) }
@@ -251,10 +258,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val dir = File(app.filesDir, if (isUpdate) "updates" else "downloads")
         val dest = File(dir, sanitize(asset.name))
-        // 记录下载历史（自更新不算）
+        // 记录下载历史（自更新不算）；收藏仓库顺手更新「上次下载」版本与新版本提示。
         if (!isUpdate && owner.isNotBlank() && repoName.isNotBlank()) {
             store.addHistory(owner, repoName, version, asset.name)
             refreshHistory()
+            if (version.isNotBlank() && store.isFavorite(owner, repoName)) {
+                store.markFavoriteDownloaded(owner, repoName, version)
+                refreshFavorites()
+            }
         }
         viewModelScope.launch {
             // 所有下载都尽量拿摘要（API digest 或同名 .sha256），拿不到才退化为只校验长度。
