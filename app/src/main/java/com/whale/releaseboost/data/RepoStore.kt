@@ -13,13 +13,14 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-/** 收藏的仓库。 */
+/** 收藏的仓库。lastVersion 是「上次下载」的版本，latestVersion 是最近一次「查更新」看到的最新版本。 */
 @Serializable
 data class FavoriteRepo(
     val owner: String,
     val repo: String,
     val lastVersion: String = "",
     val lastCheck: Long = 0L,
+    val latestVersion: String = "",
 )
 
 /** 一条下载历史。 */
@@ -60,10 +61,27 @@ class RepoStore(private val context: Context) {
         prefs.edit().putString("favorites", json.encodeToString(current)).apply()
     }
 
+    /** 「查更新」看到的最新版本：只更新 latestVersion，不动「上次下载」的 lastVersion。 */
     fun updateFavoriteVersion(owner: String, repo: String, version: String) {
         val current = favorites().map {
             if (it.owner.equals(owner, true) && it.repo.equals(repo, true))
-                it.copy(lastVersion = version, lastCheck = System.currentTimeMillis())
+                it.copy(latestVersion = version, lastCheck = System.currentTimeMillis())
+            else it
+        }
+        prefs.edit().putString("favorites", json.encodeToString(current)).apply()
+    }
+
+    /** 下载了收藏仓库的某个版本：更新「上次下载」版本；若下到的正是最新版，清掉「有新版本」标记。 */
+    fun markFavoriteDownloaded(owner: String, repo: String, version: String) {
+        val v = version.removePrefix("v").removePrefix("V")
+        if (v.isBlank()) return
+        val current = favorites().map {
+            if (it.owner.equals(owner, true) && it.repo.equals(repo, true))
+                it.copy(
+                    lastVersion = v,
+                    latestVersion = if (it.latestVersion == v) "" else it.latestVersion,
+                    lastCheck = System.currentTimeMillis(),
+                )
             else it
         }
         prefs.edit().putString("favorites", json.encodeToString(current)).apply()
