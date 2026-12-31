@@ -2,6 +2,25 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.3.1] — 2026-12-31
+
+桌面图标换成「白底淡蓝框」版本（做法同 md3music），并修掉一轮代码审查发现的逻辑问题。
+
+### 图标
+- **新图标**：纯白底 + 淡蓝圆角细框 `#B0D4FF` + 猫娘贴纸前景。参照 md3music `build_icon_v2.py` 的 B 方案：细框画在自适应图标 72/108 可见区内（4% 内缩、22% 圆角、1.4% 线宽），背景用矢量 `ic_launcher_background.xml`，前景最长边占画布 60%；圆形兼容图标改为圆形细环
+- **去掉 monochrome 声明**：旧版把整张彩色贴纸当 monochrome 单色层，系统「主题图标」会把它重绘成黑底白剪影；去掉后桌面始终显示白底蓝框原图
+- 生成脚本 `tools/make_icons.py` 同步重写，预览图见 `design/app-icon-preview.png`
+
+### 修复
+- **下载完成后发布到公共目录改到 IO 线程**：此前在 `Dispatchers.Main` 协程里复制成品到 MediaStore，大文件会卡住界面；服务协程补了兜底异常捕获，发布失败也会通知而不是闪退
+- **下载失败在 App 内提示**：此前只发系统通知，现在回到界面还会弹 Snackbar
+- **收藏「查更新」不再劫持下载页**：此前会把下载页的输入框和列表换成收藏仓库，现在只刷新该收藏的状态并用提示告知结果；新收藏的 `lastCheck` 置 0，正确显示「待检查」；下载收藏仓库版本后把 `latestVersion` 对齐，不再出现「暂无版本」
+- **换仓库失败不再残留上一个仓库的列表**：换仓库时先清空旧结果，刷新同仓库失败才保留旧列表；下载、收藏、仓库头卡都改用实际加载的仓库，不读可能被改过的输入框
+- **并发查询防覆盖**：解析/刷新、查更新、Token 校验都会取消上一次未完成的请求；重复出现同一条错误时也能再次提示（弹完即消费）
+- **强制刷新失败不再静默用旧缓存**：手动刷新、收藏查更新、检查更新失败会明确报错；「检查更新」改为强制走网络，不再被 10 分钟缓存挡住
+- **链接只筛单个 tag 时不挂「最新」徽章**：打开 `releases/tag/旧版本` 不再把它标成最新
+- **清理缓存跳过正在下载的 `.part` 分片**；扫码相机绑定失败兜底不闪退；从浏览器分享 / 点链接进来直接开始查询；粘贴时自动剥掉链接外的说明文字
+
 ## [v2.3.0] — 2026-12-31
 
 界面与交互整体重设计：六屏结构（下载空状态 / 解析结果与下载中 / 收藏 / 历史与文件 / 设置全屏页 / Token 子页），保留 COUI-Kit 17.0.3 组件与全部原有能力。
@@ -243,6 +262,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.3.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.1
 [v2.3.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.0
 [v2.2.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.2
 [v2.2.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.1
