@@ -2,6 +2,16 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.3.2] — 2026-12-31
+
+Token 校验页的仓库列表改为应用内操作弹窗，不再跳出浏览器。
+
+### 改进
+- **点按仓库不再跳出 App**：此前点按仓库行会用浏览器打开 Releases 网页；现在弹出 COUI 库自带的 `Dialog` 对话框（45dp 圆角、手机贴底 / 大屏居中、双按钮横排），全程留在应用内
+- **对话框操作**：右上角 X 关闭；左侧「复制」复制仓库链接；右侧「自动填写」把链接填进下载页并立即查询 Release 资产；顶部展示仓库头像、完整名与「公开仓库 / 私有仓库」胶囊及下载说明，中间是仓库链接预览卡
+- **仓库行简化**：去掉每行重复了 25 遍的「点按打开 Releases」副标题与行尾复制按钮，改为头像 + 仓库名 + 私有胶囊 + 右箭头，列表更安静、扫读更快；复制入口收进对话框
+- 移除 Token 页的外部浏览器跳转逻辑
+
 ## [v2.3.1] — 2026-12-31
 
 桌面图标换成「白底淡蓝框」版本（做法同 md3music），并修掉一轮代码审查发现的逻辑问题。
@@ -262,6 +272,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.3.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.2
 [v2.3.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.1
 [v2.3.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.0
 [v2.2.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.2
