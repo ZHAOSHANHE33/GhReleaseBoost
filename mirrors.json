@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "updatedAt": "2026-12-31T07:01:01Z",
+  "mirrors": [
+    {
+      "label": "gh.39.al",
+      "prefix": "https://gh.39.al/"
+    },
+    {
+      "label": "git.669966.xyz",
+      "prefix": "https://git.669966.xyz/"
+    },
+    {
+      "label": "github.788787.xyz",
+      "prefix": "https://github.788787.xyz/"
+    },
+    {
+      "label": "gh.catmak.name",
+      "prefix": "https://gh.catmak.name/"
+    },
+    {
+      "label": "ghproxy.mirror.skybyte.me",
+      "prefix": "https://ghproxy.mirror.skybyte.me/"
+    },
+    {
+      "label": "ggg.clwap.dpdns.org",
+      "prefix": "https://ggg.clwap.dpdns.org/"
+    },
+    {
+      "label": "github.1ms.xx.kg",
+      "prefix": "https://github.1ms.xx.kg/"
+    },
+    {
+      "label": "github.tianrld.top",
+      "prefix": "https://github.tianrld.top/"
+    }
+  ]
+}
