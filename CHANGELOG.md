@@ -2,6 +2,16 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.2.2] — 2026-12-31
+
+流体云（Live Update）无显示时给出明确诊断与一键开启入口。
+
+### 修复 / 改进
+- **下载页新增诊断横幅**：当系统通知总开关被关，或 ColorOS「实时通知 / 流体云」权限被关（v2.2.0 闪退后可能被系统自动关闭）时，下载页顶部会提示具体原因，点「去开启」直接跳到对应系统设置页；从设置返回后自动刷新状态，正常时不占地方
+- **设置页开关状态实时刷新**：从系统设置返回后「实时通知 Live Update」开关同步更新，不再停留在旧状态
+- **Live Update 请求字段改用官方常量**：`NotificationCompat.EXTRA_REQUEST_PROMOTED_ONGOING` 替代手写字符串，语义不变更稳
+- 说明：下载通知的构建代码（`ProgressStyle` + `setShortCriticalText` + ongoing + 提升请求）与 v2.0.9 / v2.1.4 完全一致，本次未改其行为，只补诊断与入口
+
 ## [v2.2.1] — 2026-12-31
 
 修复点下载闪退。
@@ -214,6 +224,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.2.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.2
 [v2.2.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.1
 [v2.2.0]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.2.0
 [v2.1.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.1.4
