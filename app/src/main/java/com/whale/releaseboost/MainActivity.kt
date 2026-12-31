@@ -95,6 +95,8 @@ class MainActivity : ComponentActivity() {
         }
         if (!url.isNullOrBlank() && url.contains("github.com", true)) {
             vm.onInputChange(url.extractUrl())
+            // 从浏览器分享/点链接进来时直接开始查询，省掉再点一次「解析链接」。
+            vm.loadReleases(force = false)
         }
     }
 
