@@ -66,9 +66,12 @@ class MainActivity : ComponentActivity() {
                 }
 
                 finished?.let { done ->
-                    androidx.compose.runtime.LaunchedEffect(done.uriString) {
+                    androidx.compose.runtime.LaunchedEffect(done) {
                         vm.refreshDownloads()
-                        if (done.name.endsWith(".apk", true)) {
+                        if (done.isUpdate) {
+                            // 更新包交给「软件更新」页的待安装状态，不自动弹系统安装器。
+                            vm.onSelfUpdateFinished(done)
+                        } else if (done.name.endsWith(".apk", true)) {
                             if (!AppInstaller.canInstall(this@MainActivity)) {
                                 AppInstaller.openInstallPermission(this@MainActivity)
                             } else {
