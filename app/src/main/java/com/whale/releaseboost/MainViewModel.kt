@@ -19,7 +19,9 @@ import com.whale.releaseboost.data.RepoStore
 import com.whale.releaseboost.data.SelfUpdater
 import com.whale.releaseboost.data.parseReleaseUrl
 import com.whale.releaseboost.service.DownloadService
+import com.whale.releaseboost.service.FinishedDownload
 import com.whale.releaseboost.theme.ThemeMode
+import com.whale.releaseboost.util.AppInstaller
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,9 +44,24 @@ data class MainUiState(
     val loadedKey: String = "",
     /** 列表对应的仓库原始写法（保留大小写），下载/收藏都以它为准，不读可能被改过的输入框。 */
     val loadedRepo: String = "",
+    /** 加载当前列表时用的原始链接（可能带 /releases/tag/vX），强制刷新以它为准，输入框清空也不受影响。 */
+    val loadedInput: String = "",
     /** 链接带 tag 只筛出单个版本：此时不把该版本标成「最新」。 */
     val singleTag: Boolean = false,
 )
+
+/** 软件更新页的状态机：检查 → 发现新版本 → 下载 → 待安装 / 失败。 */
+sealed interface SelfUpdateState {
+    data object Idle : SelfUpdateState
+    data object Checking : SelfUpdateState
+    /** 已是最新；release 为远端最新版本（网络没返回版本时可能为 null）。 */
+    data class UpToDate(val release: Release?) : SelfUpdateState
+    data class Available(val release: Release, val asset: Asset) : SelfUpdateState
+    data class Downloading(val release: Release, val asset: Asset) : SelfUpdateState
+    /** 下载完成，待用户点「安装更新」；uri 为公共 Download 或 FileProvider 的地址。 */
+    data class Ready(val release: Release, val asset: Asset, val uri: String) : SelfUpdateState
+    data class Failed(val message: String, val release: Release? = null) : SelfUpdateState
+}
 
 class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val repo = ReleaseRepository(app)
@@ -126,7 +143,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _ui.value = _ui.value.copy(loading = false, toast = msg)
                 }
                 is Outcome.Error -> _ui.value = _ui.value.copy(
-                    loading = false, toast = "检查 $full 失败：${result.message}",
+                    loading = false, error = "检查 $full 失败：${result.message}",
                 )
             }
         }
@@ -218,7 +235,30 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun loadReleases(force: Boolean = false) {
-        val parsed = parseReleaseUrl(_ui.value.input)
+        startLoad(_ui.value.input, force = force, announce = false)
+    }
+
+    /**
+     * 强制刷新当前已加载的仓库：以加载时记录的链接为准（输入框被清空或改填别的内容都不受影响），
+     * 绕过 10 分钟缓存走网络；只在同仓库内刷新，不改变已加载列表对应的仓库。
+     */
+    fun refreshLoaded() {
+        val current = _ui.value
+        val raw = when {
+            current.loadedInput.isNotBlank() -> current.loadedInput
+            current.loadedRepo.isNotBlank() -> "https://github.com/${current.loadedRepo}"
+            current.loadedKey.isNotBlank() -> "https://github.com/${current.loadedKey}"
+            else -> current.input
+        }
+        if (raw.isBlank()) {
+            _ui.value = current.copy(error = "还没有可刷新的仓库，先粘贴链接查询")
+            return
+        }
+        startLoad(raw, force = true, announce = true)
+    }
+
+    private fun startLoad(raw: String, force: Boolean, announce: Boolean) {
+        val parsed = parseReleaseUrl(raw)
         if (parsed == null) {
             _ui.value = _ui.value.copy(error = "无法识别链接，请输入 github.com/owner/repo 或 Release 链接")
             return
@@ -236,6 +276,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             querySource = if (sameRepo) _ui.value.querySource else "",
             loadedKey = key,
             loadedRepo = if (sameRepo) _ui.value.loadedRepo else "",
+            loadedInput = if (sameRepo) _ui.value.loadedInput else raw,
         )
         loadJob = viewModelScope.launch {
             when (val result = repo.releases(parsed.owner, parsed.repo, force)) {
@@ -244,16 +285,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     val filtered = parsed.tag?.let { tag ->
                         result.data.filter { it.tag == tag || it.versionName == tag }
                     } ?: result.data
-                    _ui.value = _ui.value.copy(
+                    val next = _ui.value.copy(
                         loading = false,
                         releases = filtered,
                         visibleCount = RELEASE_PAGE_SIZE,
                         loadedRepo = "${parsed.owner}/${parsed.repo}",
+                        loadedInput = raw,
                         singleTag = parsed.tag != null,
                         querySource = if (parsed.tag != null && filtered.isEmpty())
                             "没有找到 ${parsed.tag} 这个版本"
                         else "已加载 ${filtered.size} 个版本 · 默认显示最新",
                     )
+                    _ui.value = if (announce) next.copy(toast = "已强制刷新 · ${filtered.size} 个版本") else next
                 }
                 is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
             }
@@ -302,27 +345,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- 自更新（软件更新页） ----------
+    private val _selfUpdate = MutableStateFlow<SelfUpdateState>(SelfUpdateState.Idle)
+    val selfUpdate: StateFlow<SelfUpdateState> = _selfUpdate
+    private var selfUpdateJob: Job? = null
+
+    /**
+     * 检查更新：只查询并落到「已是最新 / 发现新版本 / 失败」，下载交给用户在更新页点按。
+     * 已下载待安装时若远端还是同一个版本，保留「待安装」状态，不把安装入口冲掉。
+     */
     fun checkSelfUpdate() {
-        _ui.value = _ui.value.copy(loading = true, error = null)
-        viewModelScope.launch {
+        val cur = _selfUpdate.value
+        if (cur == SelfUpdateState.Checking || cur is SelfUpdateState.Downloading) return
+        selfUpdateJob?.cancel()
+        _selfUpdate.value = SelfUpdateState.Checking
+        selfUpdateJob = viewModelScope.launch {
             when (val result = self.checkLatest()) {
-                is Outcome.Error -> _ui.value = _ui.value.copy(loading = false, error = result.message)
+                is Outcome.Error -> _selfUpdate.value = SelfUpdateState.Failed(result.message)
                 is Outcome.Success -> {
                     val pair = result.data
-                    _ui.value = _ui.value.copy(loading = false)
-                    if (pair == null) {
-                        _ui.value = _ui.value.copy(toast = "还没有发布版本")
-                    } else if (self.isNewer(pair.first.versionName)) {
-                        downloadAsset(
-                            pair.second, "", "",
-                            isUpdate = true, siblings = pair.first.assets,
-                        )
-                    } else {
-                        _ui.value = _ui.value.copy(toast = "已是最新版本 ${BuildConfig.VERSION_NAME}")
+                    val prevReady = cur as? SelfUpdateState.Ready
+                    val latest = pair?.first
+                    val sameAsDownloaded = prevReady != null && latest != null &&
+                        SelfUpdater.compareVersions(prevReady.release.versionName, latest.versionName) == 0
+                    _selfUpdate.value = when {
+                        pair == null -> SelfUpdateState.Failed("还没有发布版本")
+                        sameAsDownloaded -> prevReady!!
+                        self.isNewer(pair.first.versionName) -> SelfUpdateState.Available(pair.first, pair.second)
+                        else -> SelfUpdateState.UpToDate(pair.first)
                     }
                 }
             }
         }
+    }
+
+    /** 下载新版本：走现有下载服务（isUpdate = true），进度从 DownloadService.tasks 读取。 */
+    fun downloadSelfUpdate() {
+        val cur = _selfUpdate.value as? SelfUpdateState.Available ?: return
+        _selfUpdate.value = SelfUpdateState.Downloading(cur.release, cur.asset)
+        downloadAsset(cur.asset, "", "", isUpdate = true, siblings = cur.release.assets)
+    }
+
+    /** 更新包下载完成（MainActivity 的完成事件转来）：进入待安装状态，不自动弹系统安装器。 */
+    fun onSelfUpdateFinished(done: FinishedDownload) {
+        val cur = _selfUpdate.value as? SelfUpdateState.Downloading ?: return
+        _selfUpdate.value = SelfUpdateState.Ready(cur.release, cur.asset, done.uriString)
+        _ui.value = _ui.value.copy(toast = "新版本已下载，可在软件更新页安装")
+    }
+
+    /** 下载失败：仅当正在下载自更新时反映到更新页。 */
+    fun onDownloadFailed(message: String) {
+        val cur = _selfUpdate.value as? SelfUpdateState.Downloading ?: return
+        _selfUpdate.value = SelfUpdateState.Failed(message, cur.release)
+    }
+
+    /** 安装已下载的更新包（需「安装未知应用」权限）；无法调起系统安装器时返回 false。 */
+    fun installSelfUpdate(context: Context): Boolean {
+        val cur = _selfUpdate.value as? SelfUpdateState.Ready ?: return false
+        return AppInstaller.installUri(context, android.net.Uri.parse(cur.uri))
     }
 
     private fun sanitize(name: String): String =
