@@ -1,38 +1,38 @@
 {
-  "version": 3,
-  "updatedAt": "2026-12-31T07:05:46Z",
+  "version": 4,
+  "updatedAt": "2027-01-01T02:34:36Z",
   "mirrors": [
     {
       "label": "github.880824.xyz",
       "prefix": "https://github.880824.xyz/"
     },
     {
-      "label": "git.951959483.xyz",
-      "prefix": "https://git.951959483.xyz/"
+      "label": "ghproxy.cxkpro.top",
+      "prefix": "https://ghproxy.cxkpro.top/"
     },
     {
       "label": "gh.monlor.com",
       "prefix": "https://gh.monlor.com/"
     },
     {
-      "label": "github.788787.xyz",
-      "prefix": "https://github.788787.xyz/"
-    },
-    {
       "label": "git.820828.xyz",
       "prefix": "https://git.820828.xyz/"
+    },
+    {
+      "label": "ghproxy.mirror.skybyte.me",
+      "prefix": "https://ghproxy.mirror.skybyte.me/"
+    },
+    {
+      "label": "github.788787.xyz",
+      "prefix": "https://github.788787.xyz/"
     },
     {
       "label": "github.ihnic.com",
       "prefix": "https://github.ihnic.com/"
     },
     {
-      "label": "gh.198962.xyz",
-      "prefix": "https://gh.198962.xyz/"
-    },
-    {
-      "label": "ghm.078465.xyz",
-      "prefix": "https://ghm.078465.xyz/"
+      "label": "github.boringhex.top",
+      "prefix": "https://github.boringhex.top/"
     }
   ]
 }
