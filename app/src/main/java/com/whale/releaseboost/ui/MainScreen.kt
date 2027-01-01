@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -56,8 +58,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,12 +77,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
@@ -117,6 +118,7 @@ import com.itos.coui.theme.LocalCouiDarkTheme
 import com.whale.releaseboost.BuildConfig
 import com.whale.releaseboost.MainUiState
 import com.whale.releaseboost.MainViewModel
+import com.whale.releaseboost.SelfUpdateState
 import com.whale.releaseboost.data.Asset
 import com.whale.releaseboost.data.AssetRanker
 import com.whale.releaseboost.data.AssetTag
@@ -143,12 +145,73 @@ private enum class Tab { DOWNLOAD, FAVORITE, HISTORY }
 
 private enum class HistorySegment { RECORDS, FILES }
 
+/** 设置页的子页面；NONE 表示设置根页。 */
+private enum class SettingsSub { NONE, TOKEN, UPDATE }
+
+/** Snackbar 提示类型：决定左侧图标与颜色（错误不再配成功对勾）。 */
+private enum class NoticeKind { OK, INFO, ERROR }
+
+private class NoticeVisuals(
+    override val message: String,
+    val kind: NoticeKind,
+) : SnackbarVisuals {
+    override val actionLabel: String? = null
+    override val withDismissAction: Boolean = false
+    override val duration: SnackbarDuration = SnackbarDuration.Short
+}
+
+private suspend fun SnackbarHostState.notify(message: String, kind: NoticeKind = NoticeKind.OK) {
+    showSnackbar(NoticeVisuals(message, kind))
+}
+
 private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.getDefault())
 private val FULL_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
 
 private fun formatTime(millis: Long, fmt: DateTimeFormatter): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(fmt)
+
+/**
+ * 把 Release 原文里的 Markdown 标记清成可读纯文本（只用于展示，不改数据）。
+ * 标题井号、列表符号、加粗/斜体、行内代码、链接与图片、HTML 标签、代码围栏都去掉，
+ * 列表项换成「· 」，避免卡片预览里满屏 ## / ###。
+ */
+private fun plainNotes(raw: String): String {
+    if (raw.isBlank()) return ""
+    val lines = ArrayList<String>()
+    var inCode = false
+    for (line in raw.lines()) {
+        val t = line.trim()
+        if (t.startsWith("```")) { inCode = !inCode; continue }
+        if (inCode) { if (t.isNotEmpty()) lines.add(t); continue }
+        if (t.isEmpty()) { if (lines.isNotEmpty() && lines.last().isNotEmpty()) lines.add(""); continue }
+        // 分隔线（--- / *** / ___）整行丢掉
+        if (t.matches(Regex("^[-*_]{3,}$"))) continue
+        var s = t
+        s = s.replace(Regex("^#{1,6}\\s*"), "")
+        s = s.replace(Regex("^>\\s*"), "")
+        s = s.replace(Regex("^[-*+]\\s+"), "· ")
+        s = s.replace(Regex("^\\d+[.)]\\s+"), "")
+        s = s.replace(Regex("!\\[[^\\]]*]\\([^)]*\\)"), "")
+        s = s.replace(Regex("\\[([^\\]]+)]\\([^)]*\\)"), "\$1")
+        s = s.replace(Regex("`([^`]*)`"), "\$1")
+        s = s.replace(Regex("(\\*\\*|__|~~|\\*|_)"), "")
+        s = s.replace(Regex("<[^>]+>"), "")
+        s = s.trim()
+        if (s.isNotEmpty()) lines.add(s)
+    }
+    // 连续空行只留一个
+    val out = StringBuilder()
+    for (l in lines) {
+        if (l.isEmpty()) {
+            if (out.isNotEmpty() && !out.endsWith("\n\n")) out.append('\n')
+        } else {
+            if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
+            out.append(l)
+        }
+    }
+    return out.toString().trim()
+}
 
 /** 配色集合：正文用 COUI 页面配色，状态色/渐变为设计稿新增的少量扩展色。 */
 @Immutable
@@ -209,8 +272,8 @@ fun MainScreen(vm: MainViewModel) {
     var tab by remember { mutableStateOf(Tab.DOWNLOAD) }
     var historySegment by remember { mutableStateOf(HistorySegment.RECORDS) }
     var settingsOpen by remember { mutableStateOf(false) }
-    // true = 设置里的「Token 校验与仓库列表」子页
-    var settingsSub by remember { mutableStateOf(false) }
+    // 设置页当前打开的子页：Token 校验与仓库列表 / 软件更新 / 无（设置根页）
+    var settingsSub by remember { mutableStateOf(SettingsSub.NONE) }
     var showScanner by remember { mutableStateOf(false) }
     var confirmClearHistory by remember { mutableStateOf(false) }
     var confirmClearFiles by remember { mutableStateOf(false) }
@@ -218,12 +281,14 @@ fun MainScreen(vm: MainViewModel) {
     // 版本展开状态：默认展开最新版资产；日志展开按版本独立保存，与资产展开互不影响。
     var expandedTags by remember { mutableStateOf<Set<String>>(emptySet()) }
     var expandedNotesTags by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // 上一次重置展开状态时对应的仓库：同仓库刷新保持用户的展开状态，换仓库才重置。
+    var expandedForRepo by remember { mutableStateOf("") }
 
     val requestCamera = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) showScanner = true
-        else scope.launch { snackbar.showSnackbar("需要相机权限才能扫码") }
+        else scope.launch { snackbar.notify("需要相机权限才能扫码", NoticeKind.ERROR) }
     }
     val downloads by vm.downloads.collectAsState()
     val historyList by vm.history.collectAsState()
@@ -236,28 +301,36 @@ fun MainScreen(vm: MainViewModel) {
     val couiColors = CouiPageDefaults.themeColors(couiDark)
     val colors = remember(couiDark, couiColors) { buildAppColors(couiDark, couiColors) }
 
-    LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.showSnackbar(it); vm.consumeToast() } }
+    LaunchedEffect(ui.toast) { ui.toast?.let { snackbar.notify(it, NoticeKind.OK); vm.consumeToast() } }
     LaunchedEffect(ui.error) {
         ui.error?.let {
-            snackbar.showSnackbar(it)
+            snackbar.notify(it, NoticeKind.ERROR)
             // 弹完即清空：否则同样的错误第二次出现时 StateFlow 值没变，不会再弹提示。
             vm.consumeError()
         }
     }
     LaunchedEffect(downloadError) {
         downloadError?.let {
-            snackbar.showSnackbar("下载失败：$it")
+            // 正在下载自更新时把失败同步到更新页状态，避免更新页一直停在「下载中」。
+            vm.onDownloadFailed(it)
+            snackbar.notify("下载失败：$it", NoticeKind.ERROR)
             DownloadService.clearError()
         }
     }
-    // 新一批 Release 到达时，默认展开最新版的资产，旧版本保持折叠。
-    LaunchedEffect(ui.releases) {
-        expandedTags = ui.releases.firstOrNull()?.let { setOf(it.tag) } ?: emptySet()
-        expandedNotesTags = emptySet()
+    // 换仓库（loadedKey 变化）时默认展开最新版资产并清空日志展开；同仓库刷新保持用户原来的展开状态。
+    LaunchedEffect(ui.loadedKey, ui.releases) {
+        val first = ui.releases.firstOrNull() ?: return@LaunchedEffect
+        if (ui.loadedKey != expandedForRepo) {
+            expandedTags = setOf(first.tag)
+            expandedNotesTags = emptySet()
+            expandedForRepo = ui.loadedKey
+        } else if (expandedTags.none { tag -> ui.releases.any { it.tag == tag } }) {
+            expandedTags = setOf(first.tag)
+        }
     }
 
     BackHandler(enabled = settingsOpen) {
-        if (settingsSub) settingsSub = false else settingsOpen = false
+        if (settingsSub != SettingsSub.NONE) settingsSub = SettingsSub.NONE else settingsOpen = false
     }
 
     if (confirmClearHistory) {
@@ -268,7 +341,7 @@ fun MainScreen(vm: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     vm.clearHistory(); confirmClearHistory = false
-                    scope.launch { snackbar.showSnackbar("下载记录已清空") }
+                    scope.launch { snackbar.notify("下载记录已清空", NoticeKind.OK) }
                 }) { Text("确认") }
             },
             dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("取消") } },
@@ -282,7 +355,7 @@ fun MainScreen(vm: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     val n = vm.clearDownloads(); confirmClearFiles = false
-                    scope.launch { snackbar.showSnackbar("已删除 $n 个文件") }
+                    scope.launch { snackbar.notify("已删除 $n 个文件", NoticeKind.OK) }
                 }) { Text("确认删除") }
             },
             dismissButton = { TextButton(onClick = { confirmClearFiles = false }) { Text("取消") } },
@@ -296,8 +369,10 @@ fun MainScreen(vm: MainViewModel) {
             confirmButton = {
                 TextButton(onClick = {
                     DownloadService.cancel(context, task.id)
+                    // 取消的是自更新包时同步结束「下载中」状态，更新页才能重新点下载。
+                    if (task.isUpdate) vm.onDownloadFailed("已取消下载")
                     confirmCancelTask = null
-                    scope.launch { snackbar.showSnackbar("已取消下载 ${task.name}") }
+                    scope.launch { snackbar.notify("已取消下载 ${task.name}", NoticeKind.INFO) }
                 }) { Text("确认取消") }
             },
             dismissButton = { TextButton(onClick = { confirmCancelTask = null }) { Text("继续下载") } },
@@ -314,7 +389,7 @@ fun MainScreen(vm: MainViewModel) {
                         tab = Tab.DOWNLOAD
                         settingsOpen = false
                         vm.loadReleases(force = false)
-                        scope.launch { snackbar.showSnackbar("已从扫码填入链接") }
+                        scope.launch { snackbar.notify("已从扫码填入链接", NoticeKind.INFO) }
                     },
                     onClose = { showScanner = false },
                 )
@@ -350,14 +425,20 @@ fun MainScreen(vm: MainViewModel) {
                 when {
                     settingsOpen -> SettingsHeader(
                         colors = colors,
-                        title = if (settingsSub) "Token 校验与仓库列表" else "设置",
-                        onBack = { if (settingsSub) settingsSub = false else settingsOpen = false },
+                        title = when (settingsSub) {
+                            SettingsSub.TOKEN -> "Token 校验与仓库列表"
+                            SettingsSub.UPDATE -> "软件更新"
+                            SettingsSub.NONE -> "设置"
+                        },
+                        onBack = {
+                            if (settingsSub != SettingsSub.NONE) settingsSub = SettingsSub.NONE else settingsOpen = false
+                        },
                     )
-                    tab == Tab.DOWNLOAD -> DownloadHeader(colors) {
+                    tab == Tab.DOWNLOAD -> DownloadHeader(colors)
+                    tab == Tab.FAVORITE -> FavoritesHeader(colors, favoritesSubtitle) {
                         settingsOpen = true
-                        settingsSub = false
+                        settingsSub = SettingsSub.NONE
                     }
-                    tab == Tab.FAVORITE -> FavoritesHeader(colors, favoritesSubtitle)
                     else -> HistoryHeader(colors, historyActionLabel, historyActionColor) {
                         if (historySegment == HistorySegment.RECORDS) confirmClearHistory = true else confirmClearFiles = true
                     }
@@ -369,6 +450,18 @@ fun MainScreen(vm: MainViewModel) {
                     hostState = snackbar,
                     modifier = Modifier.padding(bottom = if (settingsOpen) 16.dp else 96.dp, start = 24.dp, end = 24.dp),
                 ) { data ->
+                    // 提示类型决定左侧图标与颜色：错误用警示三角 + 警示色，不再套成功对勾。
+                    val kind = (data.visuals as? NoticeVisuals)?.kind ?: NoticeKind.OK
+                    val icon = when (kind) {
+                        NoticeKind.OK -> Icons.Default.CheckCircle
+                        NoticeKind.INFO -> CouiIcons.Filled.Info
+                        NoticeKind.ERROR -> Icons.Default.Warning
+                    }
+                    val iconTint = when (kind) {
+                        NoticeKind.OK -> colors.ok
+                        NoticeKind.INFO -> colors.accent
+                        NoticeKind.ERROR -> colors.danger
+                    }
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(
@@ -383,9 +476,9 @@ fun MainScreen(vm: MainViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             Icon(
-                                Icons.Default.CheckCircle,
+                                icon,
                                 contentDescription = null,
-                                tint = couiColors.accent,
+                                tint = iconTint,
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(data.visuals.message, style = MaterialTheme.typography.bodyMedium)
@@ -403,26 +496,32 @@ fun MainScreen(vm: MainViewModel) {
                     .padding(bottom = if (settingsOpen) 0.dp else 88.dp)
             ) {
                 if (settingsOpen) {
-                    if (settingsSub) {
-                        TokenScreen(
+                    when (settingsSub) {
+                        SettingsSub.TOKEN -> TokenScreen(
                             vm = vm,
                             colors = colors,
-                            onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                            onMessage = { msg -> scope.launch { snackbar.notify(msg, NoticeKind.OK) } },
                             onAutoFill = { fullName ->
                                 // 从 Token 子页一步回到下载页：填好链接并立即查询，不再跳出 App。
                                 vm.onInputChange("https://github.com/$fullName")
-                                settingsSub = false
+                                settingsSub = SettingsSub.NONE
                                 settingsOpen = false
                                 tab = Tab.DOWNLOAD
                                 vm.loadReleases(force = false)
                             },
                         )
-                    } else {
-                        SettingsScreen(
+                        SettingsSub.UPDATE -> UpdateScreen(
                             vm = vm,
                             colors = colors,
-                            onOpenToken = { settingsSub = true },
-                            onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                            tasks = downloadTasks,
+                            onMessage = { msg -> scope.launch { snackbar.notify(msg, NoticeKind.ERROR) } },
+                        )
+                        SettingsSub.NONE -> SettingsScreen(
+                            vm = vm,
+                            colors = colors,
+                            onOpenToken = { settingsSub = SettingsSub.TOKEN },
+                            onOpenUpdate = { settingsSub = SettingsSub.UPDATE },
+                            onMessage = { msg -> scope.launch { snackbar.notify(msg, NoticeKind.OK) } },
                         )
                     }
                 } else {
@@ -445,7 +544,7 @@ fun MainScreen(vm: MainViewModel) {
                             onPaste = {
                                 val text = clipboard.getText()?.text
                                 if (text.isNullOrBlank()) {
-                                    scope.launch { snackbar.showSnackbar("剪贴板里没有链接") }
+                                    scope.launch { snackbar.notify("剪贴板里没有链接", NoticeKind.INFO) }
                                 } else {
                                     vm.onInputChange(extractGithubUrl(text))
                                     vm.loadReleases(force = false)
@@ -454,10 +553,13 @@ fun MainScreen(vm: MainViewModel) {
                             onToggleFavorite = { owner, repoName, version ->
                                 val added = vm.toggleFavorite(owner, repoName, version)
                                 scope.launch {
-                                    snackbar.showSnackbar(if (added) "已收藏 $owner/$repoName" else "已取消收藏 $owner/$repoName")
+                                    snackbar.notify(
+                                        if (added) "已收藏 $owner/$repoName" else "已取消收藏 $owner/$repoName",
+                                        NoticeKind.OK,
+                                    )
                                 }
                             },
-                            onRefresh = { vm.loadReleases(force = true) },
+                            onRefresh = { vm.refreshLoaded() },
                             tasks = downloadTasks,
                             onCancel = { confirmCancelTask = it },
                             onDownload = { asset, version ->
@@ -483,7 +585,7 @@ fun MainScreen(vm: MainViewModel) {
                             onCheck = { f -> vm.checkFavoriteUpdate(f) },
                             onRemove = { f ->
                                 vm.toggleFavorite(f.owner, f.repo)
-                                scope.launch { snackbar.showSnackbar("已取消收藏 ${f.owner}/${f.repo}") }
+                                scope.launch { snackbar.notify("已取消收藏 ${f.owner}/${f.repo}", NoticeKind.OK) }
                             },
                         )
                         Tab.HISTORY -> HistoryTab(
@@ -498,7 +600,7 @@ fun MainScreen(vm: MainViewModel) {
                                 tab = Tab.DOWNLOAD
                                 vm.loadReleases(force = false)
                             },
-                            onMessage = { msg -> scope.launch { snackbar.showSnackbar(msg) } },
+                            onMessage = { msg -> scope.launch { snackbar.notify(msg, NoticeKind.OK) } },
                         )
                     }
                 }
@@ -527,37 +629,38 @@ fun MainScreen(vm: MainViewModel) {
 // ============================ 顶栏 ============================
 
 @Composable
-private fun DownloadHeader(colors: AppColors, onSettings: () -> Unit) {
+private fun DownloadHeader(colors: AppColors) {
+    Column(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 14.dp),
+    ) {
+        Text(
+            "加速下载", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+            letterSpacing = (-0.8).sp, color = colors.title, lineHeight = 32.sp,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text("GitHub Release · 多源自动测速", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.summary)
+    }
+}
+
+/** 设置入口收在收藏页右上角，全局唯一。 */
+@Composable
+private fun FavoritesHeader(colors: AppColors, subtitle: String, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
-                "加速下载", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
+                "我的收藏", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
                 letterSpacing = (-0.8).sp, color = colors.title, lineHeight = 32.sp,
             )
             Spacer(Modifier.height(4.dp))
-            Text("GitHub Release · 多源自动测速", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.summary)
+            Text(subtitle, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.summary)
         }
         CircleIconButton(
             icon = CouiIcons.Filled.Setting, contentDescription = "设置", colors = colors,
             size = 40.dp, bg = colors.card, tint = colors.title, iconSize = 20.dp, onClick = onSettings,
         )
-    }
-}
-
-@Composable
-private fun FavoritesHeader(colors: AppColors, subtitle: String) {
-    Column(
-        Modifier.fillMaxWidth().statusBarsPadding().padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 14.dp),
-    ) {
-        Text(
-            "我的收藏", fontSize = 28.sp, fontWeight = FontWeight.ExtraBold,
-            letterSpacing = (-0.8).sp, color = colors.title, lineHeight = 32.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(subtitle, fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.summary)
     }
 }
 
@@ -663,7 +766,10 @@ private fun DownloadTab(
     ) {
         item(key = "search") {
             if (hasResult) {
-                CompactSearchBar(ui = ui, colors = colors, onInputChange = vm::onInputChange, onScan = onScan, onSearch = { vm.loadReleases(false) })
+                CompactSearchBar(
+                    ui = ui, colors = colors, onInputChange = vm::onInputChange,
+                    onScan = onScan, onPaste = onPaste, onSearch = { vm.loadReleases(false) },
+                )
             } else {
                 BigSearchCard(ui = ui, colors = colors, onInputChange = vm::onInputChange, onScan = onScan, onPaste = onPaste, onParse = { vm.loadReleases(false) })
             }
@@ -676,7 +782,6 @@ private fun DownloadTab(
                     DownloadTaskCard(task = task, colors = colors, liveSynced = liveSynced, onCancel = onCancel)
                 }
             }
-            item(key = "hints") { HintChips(colors) }
             if (ui.querySource.isNotBlank() && !ui.loading) {
                 item(key = "query-source") {
                     Text(ui.querySource, fontSize = 12.sp, color = colors.summary, modifier = Modifier.padding(horizontal = 4.dp))
@@ -793,6 +898,7 @@ private fun CompactSearchBar(
     colors: AppColors,
     onInputChange: (String) -> Unit,
     onScan: () -> Unit,
+    onPaste: () -> Unit,
     onSearch: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -821,7 +927,10 @@ private fun CompactSearchBar(
                 }
             },
         )
-        if (ui.input.isNotEmpty()) {
+        if (ui.input.isEmpty()) {
+            // 输入框为空时直接给粘贴入口，清空后想换仓库不必长按输入框。
+            CircleIconButton(Icons.Default.ContentPaste, "粘贴链接", colors, size = 32.dp, bg = Color.Transparent, tint = colors.summary, iconSize = 16.dp, onClick = onPaste)
+        } else {
             CircleIconButton(CouiIcons.Filled.Close, "清空链接", colors, size = 30.dp, bg = Color.Transparent, tint = colors.faint, iconSize = 15.dp) { onInputChange("") }
         }
         CircleIconButton(CouiIcons.Outlined.Scan, "扫码填入链接", colors, size = 32.dp, bg = Color.Transparent, tint = colors.faint, iconSize = 17.dp, onClick = onScan)
@@ -842,49 +951,11 @@ private fun RoundTool(label: String, icon: ImageVector, colors: AppColors, onCli
 }
 
 @Composable
-private fun HintChips(colors: AppColors) {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HintChip("github.com/o/r", colors)
-            HintChip("releases/tag/vX", colors)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            HintChip("releases/download/…", colors)
-        }
-    }
-}
-
-@Composable
-private fun HintChip(text: String, colors: AppColors) {
-    Text(
-        text,
-        fontSize = 11.sp,
-        color = colors.faint,
-        modifier = Modifier.clip(RoundedCornerShape(7.dp)).background(colors.well).padding(horizontal = 8.dp, vertical = 4.dp),
-    )
-}
-
-@Composable
 private fun EmptyState(colors: AppColors) {
     Column(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
+        Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(136.dp), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier.matchParentSize().drawBehind {
-                    drawCircle(
-                        color = colors.accent.copy(alpha = 0.28f),
-                        radius = size.minDimension / 2f - 1.dp.toPx(),
-                        style = Stroke(width = 1.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f))),
-                    )
-                }
-            )
-            Box(Modifier.size(112.dp).clip(CircleShape).background(colors.gradient), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.Download, contentDescription = null, tint = Color.White, modifier = Modifier.size(46.dp))
-            }
-        }
-        Spacer(Modifier.height(16.dp))
         Text("还没有解析任何仓库", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = colors.title)
         Spacer(Modifier.height(6.dp))
         Text(
@@ -958,9 +1029,10 @@ private fun RepoHeaderCard(
                 tint = if (isFavorite) colors.accent else colors.summary,
                 iconSize = 18.dp, onClick = onToggleFavorite,
             )
+            // 刷新给底色与主色图标，和旁边的星标按钮份量对等，一眼能看出是「强制刷新」入口。
             CircleIconButton(
                 icon = Icons.Default.Refresh, contentDescription = "强制刷新", colors = colors,
-                size = 36.dp, bg = Color.Transparent, tint = colors.summary, iconSize = 18.dp, onClick = onRefresh,
+                size = 36.dp, bg = colors.well, tint = colors.accent, iconSize = 18.dp, onClick = onRefresh,
             )
         }
     }
@@ -1090,7 +1162,9 @@ private fun ReleaseCard(
     onToggle: () -> Unit,
     onDownload: (Asset) -> Unit,
 ) {
-    val longNotes = release.notes.length > 160 || release.notes.lines().size > 5
+    // 日志先清掉 Markdown 标记再展示，避免卡片预览里满屏 ## / ###。
+    val notes = remember(release.notes) { plainNotes(release.notes) }
+    val longNotes = notes.length > 160 || notes.lines().size > 5
     AppCard(colors) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 12.dp)) {
             // 只有标题区负责展开/收起资产，日志展开是独立热区，不再揉在一起。
@@ -1128,10 +1202,10 @@ private fun ReleaseCard(
                     )
                 }
             }
-            if (release.notes.isNotBlank()) {
+            if (notes.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = release.notes,
+                    text = notes,
                     fontSize = 12.5.sp,
                     lineHeight = 20.sp,
                     color = colors.title.copy(alpha = 0.78f),
@@ -1604,6 +1678,7 @@ private fun SettingsScreen(
     vm: MainViewModel,
     colors: AppColors,
     onOpenToken: () -> Unit,
+    onOpenUpdate: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val cache by vm.cacheInfo.collectAsState()
@@ -1771,13 +1846,14 @@ private fun SettingsScreen(
                     )
                     HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingRow(
-                        icon = Icons.Default.Refresh,
-                        title = "检查更新",
-                        subtitle = "当前 v${BuildConfig.VERSION_NAME} · 点「检查」看是否有新版",
+                        icon = CouiIcons.Filled.AppUpdate,
+                        title = "软件更新",
+                        subtitle = "当前 v${BuildConfig.VERSION_NAME} · 检查新版本与更新日志",
                         colors = colors,
-                        trailing = {
-                            PillButton("检查", colors) { vm.checkSelfUpdate() }
-                        },
+                        iconBg = colors.accentSoft,
+                        iconTint = colors.accent,
+                        onClick = onOpenUpdate,
+                        trailing = chevron,
                     )
                     HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingRow(
@@ -1839,6 +1915,398 @@ private fun SettingRow(
             Text(subtitle, fontSize = 11.5.sp, color = subtitleColor, lineHeight = 16.5.sp)
         }
         trailing?.invoke()
+    }
+}
+
+// ============================ 软件更新页 ============================
+
+private fun vLabel(version: String): String = "v" + version.trim().removePrefix("v").removePrefix("V")
+
+/**
+ * 软件更新页：布局参照 LumaGA 的更新页（渐变横幅 → 版本信息卡 → 下载进度 → 更新日志 → 底部三颗动作），
+ * 样式融入 COUI 的卡片 / 胶囊 / 锥光进度条；自更新逻辑仍走本应用自己的 SelfUpdater + 下载服务。
+ */
+@Composable
+private fun UpdateScreen(
+    vm: MainViewModel,
+    colors: AppColors,
+    tasks: List<DownloadTaskInfo>,
+    onMessage: (String) -> Unit,
+) {
+    val state by vm.selfUpdate.collectAsState()
+    val context = LocalContext.current
+    // 进入页面自动检查一次；已有状态（已是最新 / 发现新版本 / 下载中 / 已下载）就沿用，不打断。
+    LaunchedEffect(Unit) {
+        if (state == SelfUpdateState.Idle) vm.checkSelfUpdate()
+    }
+    // 从系统设置授权「安装未知应用」回来时刷新权限状态。
+    var canInstall by remember { mutableStateOf(AppInstaller.canInstall(context)) }
+    LifecycleResumeEffect(context) {
+        canInstall = AppInstaller.canInstall(context)
+        onPauseOrDispose { }
+    }
+
+    val release = when (val s = state) {
+        is SelfUpdateState.Available -> s.release
+        is SelfUpdateState.Downloading -> s.release
+        is SelfUpdateState.Ready -> s.release
+        is SelfUpdateState.UpToDate -> s.release
+        is SelfUpdateState.Failed -> s.release
+        else -> null
+    }
+    val downloading = state as? SelfUpdateState.Downloading
+    val updateTask = downloading?.let { d ->
+        tasks.firstOrNull { it.isUpdate && it.name == d.asset.name } ?: tasks.firstOrNull { it.isUpdate }
+    }
+    val hasUpdate = state is SelfUpdateState.Available ||
+        state is SelfUpdateState.Downloading || state is SelfUpdateState.Ready
+    // 日志在组合作用域里一次算好（LazyColumn 的 content lambda 不是 @Composable，不能在里面 remember）。
+    val notes = remember(release?.notes) { plainNotes(release?.notes.orEmpty()) }
+
+    val statusText = when (state) {
+        SelfUpdateState.Idle, SelfUpdateState.Checking -> "检查中…"
+        is SelfUpdateState.UpToDate -> "已是最新"
+        is SelfUpdateState.Available -> "发现新版本"
+        is SelfUpdateState.Downloading -> "下载中"
+        is SelfUpdateState.Ready -> "已下载，待安装"
+        is SelfUpdateState.Failed -> "检查失败"
+    }
+    val statusColor = when (state) {
+        is SelfUpdateState.UpToDate, is SelfUpdateState.Ready -> colors.ok
+        is SelfUpdateState.Available, is SelfUpdateState.Downloading -> colors.accent
+        is SelfUpdateState.Failed -> colors.danger
+        else -> colors.summary
+    }
+    val statusBg = when (state) {
+        is SelfUpdateState.UpToDate, is SelfUpdateState.Ready -> colors.okSoft
+        is SelfUpdateState.Available, is SelfUpdateState.Downloading -> colors.accentSoft
+        is SelfUpdateState.Failed -> colors.dangerSoft
+        else -> colors.well
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "banner") { UpdateBanner(colors) }
+            item(key = "info") {
+                UpdateInfoCard(
+                    current = BuildConfig.VERSION_NAME,
+                    latest = release?.versionName?.takeIf { it.isNotBlank() },
+                    statusText = statusText,
+                    statusColor = statusColor,
+                    statusBg = statusBg,
+                    colors = colors,
+                )
+            }
+            if (downloading != null) {
+                item(key = "progress") {
+                    UpdateProgressCard(
+                        assetName = downloading.asset.name,
+                        assetSize = downloading.asset.size,
+                        task = updateTask,
+                        colors = colors,
+                    )
+                }
+            }
+            if (notes.isNotBlank()) {
+                item(key = "notes") {
+                    UpdateNotesCard(
+                        title = if (hasUpdate) "更新日志" else "当前版本日志",
+                        version = release?.versionName.orEmpty(),
+                        notes = notes,
+                        colors = colors,
+                    )
+                }
+            }
+            val failed = state as? SelfUpdateState.Failed
+            if (failed != null) {
+                item(key = "failed") {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.dangerSoft)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = colors.danger, modifier = Modifier.size(18.dp))
+                        Text(failed.message, fontSize = 12.5.sp, color = colors.danger, lineHeight = 18.sp, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            if (state is SelfUpdateState.Ready && !canInstall) {
+                item(key = "perm") {
+                    Box(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.warnSoft)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Text(
+                            "还需允许「安装未知应用」：点「安装更新」会先跳到系统设置，授权后回来再点一次。",
+                            fontSize = 12.sp, color = colors.warn, lineHeight = 18.sp,
+                        )
+                    }
+                }
+            }
+            item(key = "foot") {
+                Text(
+                    "更新来自本应用的 GitHub Releases；首次安装需允许「安装未知应用」，最后一步的安装确认由系统弹窗完成。",
+                    fontSize = 11.5.sp, color = colors.summary, lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+        }
+        HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 20.dp))
+        // 底部三颗圆形动作固定，不随内容滚动：检查更新 / 下载或安装 / GitHub。
+        UpdateActions(
+            state = state,
+            percent = updateTask?.progress?.percent ?: 0,
+            colors = colors,
+            onCheck = { vm.checkSelfUpdate() },
+            onDownload = { vm.downloadSelfUpdate() },
+            onInstall = {
+                if (!AppInstaller.canInstall(context)) AppInstaller.openInstallPermission(context)
+                else if (!vm.installSelfUpdate(context)) onMessage("无法调起系统安装器")
+            },
+            onRepo = {
+                runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases"))
+                    )
+                }.onFailure { onMessage("无法打开浏览器") }
+            },
+        )
+    }
+}
+
+/** 顶部渐变横幅：应用名与标语放在左下角，右侧半透明更新图标做装饰。 */
+@Composable
+private fun UpdateBanner(colors: AppColors) {
+    Box(
+        Modifier.fillMaxWidth().aspectRatio(2.1f).clip(RoundedCornerShape(24.dp)).background(colors.gradient),
+    ) {
+        Icon(
+            CouiIcons.Filled.AppUpdate, contentDescription = null,
+            tint = Color.White.copy(alpha = 0.20f),
+            modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(92.dp),
+        )
+        Column(Modifier.align(Alignment.BottomStart).padding(start = 20.dp, bottom = 18.dp)) {
+            Text(
+                "GhReleaseBoost", fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
+                letterSpacing = (-0.5).sp, color = Color.White,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "加速下载 · 多源自动测速", fontSize = 12.5.sp, fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.86f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpdateInfoCard(
+    current: String,
+    latest: String?,
+    statusText: String,
+    statusColor: Color,
+    statusBg: Color,
+    colors: AppColors,
+) {
+    AppCard(colors) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
+            UpdateInfoRow("当前版本", colors) {
+                Text(vLabel(current), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.title)
+            }
+            HorizontalDivider(color = colors.divider)
+            if (latest != null) {
+                UpdateInfoRow("最新版本", colors) {
+                    Text(vLabel(latest), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.accent)
+                }
+                HorizontalDivider(color = colors.divider)
+            }
+            UpdateInfoRow("状态", colors) { Pill(statusText, statusBg, statusColor) }
+        }
+    }
+}
+
+@Composable
+private fun UpdateInfoRow(label: String, colors: AppColors, value: @Composable () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 13.sp, color = colors.summary, modifier = Modifier.weight(1f))
+        value()
+    }
+}
+
+/** 更新包下载进度：复用 COUI 锥光进度条，和下载任务卡同一套语言。 */
+@Composable
+private fun UpdateProgressCard(
+    assetName: String,
+    assetSize: Long,
+    task: DownloadTaskInfo?,
+    colors: AppColors,
+) {
+    val context = LocalContext.current
+    val coneRenderer = remember { runCatching { CouiConicProgressRenderer() } }
+    val p = task?.progress
+    val percent = p?.percent ?: 0
+    AppCard(colors) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("正在下载新版本", fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = colors.title)
+                    Spacer(Modifier.height(2.dp))
+                    Text(assetName, fontSize = 12.sp, color = colors.summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Text(
+                    "$percent%", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.6).sp, color = colors.accent,
+                )
+            }
+            CouiProgressBar(
+                modifier = Modifier.fillMaxWidth().height(22.dp),
+                progress = percent.coerceIn(0, 100) / 100f,
+                playing = percent < 100,
+                showConicLight = colors.dark && coneRenderer.isSuccess,
+                renderer = coneRenderer.getOrNull(),
+                dark = colors.dark,
+            )
+            val detail = buildString {
+                if (p != null && p.totalBytes > 0) {
+                    append("${Formatter.formatShortFileSize(context, p.downloadedBytes)} / ${Formatter.formatShortFileSize(context, p.totalBytes)}")
+                } else if (assetSize > 0) {
+                    append("共 ${Formatter.formatShortFileSize(context, assetSize)}")
+                }
+                if (p != null && p.bytesPerSecond > 0) {
+                    if (isNotEmpty()) append(" · ")
+                    append("${Formatter.formatShortFileSize(context, p.bytesPerSecond)}/s")
+                }
+                if (p != null && p.source.isNotBlank() && p.source != "准备中") {
+                    if (isNotEmpty()) append(" · ")
+                    append("来源 ${p.source}")
+                }
+                if (isEmpty()) append("正在准备下载…")
+            }
+            Text(detail, fontSize = 11.5.sp, color = colors.summary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun UpdateNotesCard(title: String, version: String, notes: String, colors: AppColors) {
+    val trimmed = if (notes.length > 2400) notes.take(2400).trimEnd() + "\n…" else notes
+    AppCard(colors) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = colors.title, modifier = Modifier.weight(1f))
+                if (version.isNotBlank()) Pill(vLabel(version), colors.accentSoft, colors.accent)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(trimmed, fontSize = 12.5.sp, lineHeight = 20.sp, color = colors.title.copy(alpha = 0.78f))
+        }
+    }
+}
+
+/** 底部三颗圆形动作：检查更新 / 下载（或安装）/ GitHub。 */
+@Composable
+private fun UpdateActions(
+    state: SelfUpdateState,
+    percent: Int,
+    colors: AppColors,
+    onCheck: () -> Unit,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+    onRepo: () -> Unit,
+) {
+    val checking = state == SelfUpdateState.Checking || state == SelfUpdateState.Idle
+    val downloading = state is SelfUpdateState.Downloading
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CircleAction(
+            label = if (checking) "检查中…" else "检查更新",
+            icon = Icons.Default.Refresh,
+            colors = colors, primary = false, enabled = !checking && !downloading,
+            onClick = onCheck,
+        )
+        when {
+            downloading -> CircleAction(
+                label = if (percent > 0) "$percent%" else "准备中",
+                icon = Icons.Default.Download,
+                colors = colors, primary = true, enabled = false, onClick = {},
+            )
+            state is SelfUpdateState.Ready -> CircleAction(
+                label = "安装更新",
+                icon = CouiIcons.Filled.AppUpdate,
+                colors = colors, primary = true, enabled = true, onClick = onInstall,
+            )
+            state is SelfUpdateState.Available -> CircleAction(
+                label = "下载更新",
+                icon = Icons.Default.Download,
+                colors = colors, primary = true, enabled = true, onClick = onDownload,
+            )
+            else -> CircleAction(
+                label = "下载更新",
+                icon = Icons.Default.Download,
+                colors = colors, primary = false, enabled = false, onClick = {},
+            )
+        }
+        CircleAction(
+            label = "GitHub",
+            icon = CouiIcons.Filled.Share,
+            colors = colors, primary = false, enabled = true, onClick = onRepo,
+        )
+    }
+}
+
+@Composable
+private fun CircleAction(
+    label: String,
+    icon: ImageVector,
+    colors: AppColors,
+    primary: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(60.dp).clip(CircleShape)
+                .then(
+                    when {
+                        primary && enabled -> Modifier.background(colors.gradient)
+                        enabled -> Modifier.background(colors.card)
+                        else -> Modifier.background(colors.well)
+                    }
+                )
+                .clickable(enabled = enabled, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                icon, contentDescription = label,
+                tint = when {
+                    !enabled -> colors.faint
+                    primary -> Color.White
+                    else -> colors.title
+                },
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            label,
+            fontSize = 11.5.sp,
+            fontWeight = if (primary && enabled) FontWeight.SemiBold else FontWeight.Medium,
+            color = when {
+                !enabled -> colors.faint
+                primary -> colors.accent
+                else -> colors.summary
+            },
+        )
     }
 }
 
