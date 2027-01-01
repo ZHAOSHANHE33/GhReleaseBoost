@@ -30,14 +30,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 一次下载完成的结果：文件 Uri（公共 MediaStore 或回退的 FileProvider）+ 名称 + 是否更新包。 */
-data class FinishedDownload(val uriString: String, val name: String, val isUpdate: Boolean)
+/** 一次下载完成的结果：文件 Uri（公共 MediaStore 或回退的 FileProvider）+ 名称 + 是否更新包 + 完成时刻。 */
+data class FinishedDownload(
+    val uriString: String,
+    val name: String,
+    val isUpdate: Boolean,
+    /** 完成时间戳：同名文件重复下载时用来保证每次完成事件都被界面重新处理。 */
+    val at: Long = System.currentTimeMillis(),
+)
 
 /** 一个正在进行的下载任务快照，供界面展示多个并发进度卡片。 */
 data class DownloadTaskInfo(
     val id: Int,
     val name: String,
     val progress: DownloadProgress,
+    /** 是否为软件更新包：更新页只认自己的那个任务来展示进度。 */
+    val isUpdate: Boolean = false,
 )
 
 /**
@@ -99,7 +107,7 @@ class DownloadService : Service() {
         val partFile = File(path + ".part")
         parts[taskId] = partFile
         _active.value = true
-        setTask(taskId, DownloadTaskInfo(taskId, name, DownloadProgress(0, 0, "准备中", 0, size)))
+        setTask(taskId, DownloadTaskInfo(taskId, name, DownloadProgress(0, 0, "准备中", 0, size), isUpdate))
         startForeground(notifId, buildNotification(name, 0, 0, "准备中", true))
 
         val job = scope.launch {
@@ -111,7 +119,7 @@ class DownloadService : Service() {
                 val privateMode = token.isNotBlank() && assetId > 0 &&
                     authOwner.isNotBlank() && authRepo.isNotBlank()
                 fun report(p: DownloadProgress) {
-                    setTask(taskId, DownloadTaskInfo(taskId, name, p))
+                    setTask(taskId, DownloadTaskInfo(taskId, name, p, isUpdate))
                     nm.notify(notifId, buildNotification(
                         name, p.percent, p.bytesPerSecond, p.source, true,
                     ))
