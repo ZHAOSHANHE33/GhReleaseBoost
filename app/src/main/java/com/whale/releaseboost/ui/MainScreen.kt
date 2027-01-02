@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -1858,7 +1859,8 @@ private fun SettingsScreen(
                     )
                     HorizontalDivider(color = colors.divider, modifier = Modifier.padding(horizontal = 16.dp))
                     SettingRow(
-                        icon = CouiIcons.Filled.AppUpdate,
+                        // 同更新页：AppUpdate 多色圆图标被 tint 压成实心圆点，这里也换单色矢量图标。
+                        icon = Icons.Default.SystemUpdate,
                         title = "软件更新",
                         subtitle = "当前 v${BuildConfig.VERSION_NAME} · 检查新版本与更新日志",
                         colors = colors,
@@ -1947,9 +1949,11 @@ private fun UpdateScreen(
 ) {
     val state by vm.selfUpdate.collectAsState()
     val context = LocalContext.current
-    // 进入页面自动检查一次；已有状态（已是最新 / 发现新版本 / 下载中 / 已下载）就沿用，不打断。
+    // 进入页面自动检查一次；已有状态（已是最新 / 发现新版本 / 下载中 / 已下载）就沿用，不打断；
+    // 上次检查失败（没有 release）时进门自动重试，不用用户再点一下。
     LaunchedEffect(Unit) {
-        if (state == SelfUpdateState.Idle) vm.checkSelfUpdate()
+        val s = state
+        if (s == SelfUpdateState.Idle || (s is SelfUpdateState.Failed && s.release == null)) vm.checkSelfUpdate()
     }
     // 从系统设置授权「安装未知应用」回来时刷新权限状态。
     var canInstall by remember { mutableStateOf(AppInstaller.canInstall(context)) }
@@ -1967,21 +1971,27 @@ private fun UpdateScreen(
         else -> null
     }
     val downloading = state as? SelfUpdateState.Downloading
+    val failed = state as? SelfUpdateState.Failed
     val updateTask = downloading?.let { d ->
         tasks.firstOrNull { it.isUpdate && it.name == d.asset.name } ?: tasks.firstOrNull { it.isUpdate }
     }
     val hasUpdate = state is SelfUpdateState.Available ||
-        state is SelfUpdateState.Downloading || state is SelfUpdateState.Ready
+        state is SelfUpdateState.Downloading || state is SelfUpdateState.Ready ||
+        failed?.release != null
     // 日志在组合作用域里一次算好（LazyColumn 的 content lambda 不是 @Composable，不能在里面 remember）。
     val notes = remember(release?.notes) { plainNotes(release?.notes.orEmpty()) }
 
-    val statusText = when (state) {
+    val statusText = when (val s = state) {
         SelfUpdateState.Idle, SelfUpdateState.Checking -> "检查中…"
         is SelfUpdateState.UpToDate -> "已是最新"
         is SelfUpdateState.Available -> "发现新版本"
         is SelfUpdateState.Downloading -> "下载中"
         is SelfUpdateState.Ready -> "已下载，待安装"
-        is SelfUpdateState.Failed -> "检查失败"
+        is SelfUpdateState.Failed -> when {
+            s.release == null -> "检查失败"
+            s.message.contains("取消") -> "已取消"
+            else -> "下载失败"
+        }
     }
     val statusColor = when (state) {
         is SelfUpdateState.UpToDate, is SelfUpdateState.Ready -> colors.ok
@@ -2033,7 +2043,6 @@ private fun UpdateScreen(
                     )
                 }
             }
-            val failed = state as? SelfUpdateState.Failed
             if (failed != null) {
                 item(key = "failed") {
                     Row(
@@ -2097,8 +2106,10 @@ private fun UpdateBanner(colors: AppColors) {
     Box(
         Modifier.fillMaxWidth().aspectRatio(2.1f).clip(RoundedCornerShape(24.dp)).background(colors.gradient),
     ) {
+        // 用单色矢量图标（SystemUpdate）做水印：CouiIcons.Filled.AppUpdate 是多色实心圆图标，
+        // 上 tint 后会被压成一个半透明大圆片，看不出是更新图标。
         Icon(
-            CouiIcons.Filled.AppUpdate, contentDescription = null,
+            Icons.Default.SystemUpdate, contentDescription = null,
             tint = Color.White.copy(alpha = 0.20f),
             modifier = Modifier.align(Alignment.CenterEnd).padding(end = 18.dp).size(92.dp),
         )
@@ -2252,13 +2263,21 @@ private fun UpdateActions(
                 icon = Icons.Default.Download,
                 colors = colors, primary = true, enabled = false, onClick = {},
             )
+            // 下载完成：不再换用 CouiIcons.Filled.AppUpdate —— 它是「整圆底 + 白圈 + 箭头」的多色图标，
+            // 被 Icon 的 tint 压成单色后会变成一个实心大白圆（大圈）；直接让充能按钮亮起渐变 + 普通单色箭头图标。
             state is SelfUpdateState.Ready -> CircleAction(
                 label = "安装更新",
-                icon = CouiIcons.Filled.AppUpdate,
+                icon = Icons.Default.SystemUpdate,
                 colors = colors, primary = true, enabled = true, onClick = onInstall,
             )
             state is SelfUpdateState.Available -> CircleAction(
                 label = "下载更新",
+                icon = Icons.Default.Download,
+                colors = colors, primary = true, enabled = true, onClick = onDownload,
+            )
+            // 下载失败 / 取消后带着 release + asset：直接给「重新下载」，不用先点检查更新。
+            state is SelfUpdateState.Failed && state.release != null && state.asset != null -> CircleAction(
+                label = "重新下载",
                 icon = Icons.Default.Download,
                 colors = colors, primary = true, enabled = true, onClick = onDownload,
             )
