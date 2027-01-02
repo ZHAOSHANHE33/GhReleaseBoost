@@ -168,6 +168,16 @@ private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", L
 private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd", Locale.getDefault())
 private val FULL_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
 
+/**
+ * 悬浮底栏给正文留的净空（胶囊 56dp + 内边距 16dp + 底距 12dp + 8dp 兜底，取 88dp）。
+ * 这段留白必须放在各页 LazyColumn 的 contentPadding 里，不能在外层 Box 上 padding：
+ * 外层 padding 会把正文视口裁在胶囊上沿，玻璃底下永远只有纯页面底色，凝光就退化成实心白胶囊。
+ */
+private val BottomBarClearance = 88.dp
+
+/** 三个底栏页统一的列表内边距：滚到底时末项停在胶囊上方（88 + 16），滚动途中内容从玻璃胶囊下面穿过。 */
+private val TabListPadding = PaddingValues(top = 2.dp, bottom = BottomBarClearance + 16.dp)
+
 private fun formatTime(millis: Long, fmt: DateTimeFormatter): String =
     Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(fmt)
 
@@ -487,13 +497,15 @@ fun MainScreen(vm: MainViewModel) {
                 }
             },
         ) { padding ->
+            // 采样源要覆盖整个正文视口（含悬浮底栏下方）：正文不再在外层留白，
+            // 底栏净空交给各页 LazyColumn 的 contentPadding，这样列表能滚到胶囊底下，
+            // 凝光材质才有真实内容可采样，胶囊轮廓也能完整地压在内容之上。
             Box(
                 Modifier
                     .fillMaxSize()
                     .padding(padding)
                     .couiBackdrop(backdrop)
                     .background(colors.page.background)
-                    .padding(bottom = if (settingsOpen) 0.dp else 88.dp)
             ) {
                 if (settingsOpen) {
                     when (settingsSub) {
@@ -761,7 +773,7 @@ private fun DownloadTab(
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
         state = listState,
-        contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+        contentPadding = TabListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "search") {
@@ -1353,7 +1365,7 @@ private fun FavoriteTab(
 ) {
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+        contentPadding = TabListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (favorites.isEmpty()) {
@@ -1448,7 +1460,7 @@ private fun HistoryTab(
 
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 16.dp),
-        contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+        contentPadding = TabListPadding,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item(key = "seg") {
