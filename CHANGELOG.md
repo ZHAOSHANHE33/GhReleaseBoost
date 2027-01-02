@@ -2,6 +2,14 @@
 
 本项目版本号语义：`主版本.次版本.修订号`。所有版本均由 GitHub Actions 云端编译、签名并发布到 [Releases](https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases)。
 
+## [v2.3.4] — 2027-01-02
+
+恢复悬浮底栏的凝光通透效果：正文不再被外层截断在胶囊上沿，列表可以滚入玻璃底栏下方。
+
+### 修复
+- **底栏不通透、左右圆头像被正文切掉**：此前正文外层 Box 固定 `.padding(bottom = 88.dp)`，正文视口被硬裁在胶囊上沿——玻璃底下永远只有纯页面底色，浅色材质的第一层是 COLOR_DODGE，会把浅灰底提成近白（约 #F7F7F7），底栏看起来就是一块实心白胶囊；胶囊的左上 / 右上圆头又和上方白色卡片同色融在一起。现在把这段留白从外层挪到下载 / 收藏 / 历史三个列表的 `contentPadding`（底部 88dp + 16dp）：滚动时内容从胶囊底下穿过，凝光材质重新采样到真实内容，胶囊轮廓完整压在正文之上；滚到底时最后一项仍停在胶囊上方 16dp，与之前一致
+- 底栏组件本身（`CouiNavigationBar` 参数、12dp 底距、标题与图标）与 v2.3.3 完全一致，本次只调整正文留白位置
+
 ## [v2.3.3] — 2027-01-02
 
 修复强制刷新，精简首页空状态，新增「软件更新」页。
@@ -294,6 +302,7 @@ Release 列表浏览体验版。
 - Material You 动态配色、跟随系统深浅色
 
 [未发布]: 暂无
+[v2.3.4]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.4
 [v2.3.3]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.3
 [v2.3.2]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.2
 [v2.3.1]: https://github.com/ZHAOSHANHE33/GhReleaseBoost/releases/tag/v2.3.1
